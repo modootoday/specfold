@@ -3,6 +3,16 @@
 Release notes for each version are also on
 [GitHub releases](https://github.com/modootoday/specfold/releases).
 
+## 0.12.0 - 2026-11-29
+
+### Added
+
+- `spec audit` honours an explicit `review_by` date on active plans when diagnosing `stalled` items: plans with
+  a valid `review_by` in the future are skipped until due, overdue plans are flagged once past `review_by`, and
+  plans without `review_by` fall back to the `updated` window.
+- `[ratchet]` in `spec.toml` accepts `audit_kinds` alongside `rules`, tracking each configured audit kind as
+  `audit:<kind>` per owner in `spec.ratchet.v1` under rule `W1` and `--write-ratchet`.
+
 ## 0.11.0 - 2026-11-24
 
 ### Changed
