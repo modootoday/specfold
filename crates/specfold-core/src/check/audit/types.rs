@@ -29,6 +29,47 @@ pub enum Kind {
     Plugin,
 }
 
+impl Kind {
+    /// Comma-separated list of all valid audit kind names for error messages.
+    pub const ALL_NAMES: &'static str =
+        "stale, orphan, gap, stalled, finished, open-item, coverage, exception, debt, drift, plugin";
+
+    /// Parses a kebab-case audit kind name.
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "stale" => Self::Stale,
+            "orphan" => Self::Orphan,
+            "gap" => Self::Gap,
+            "stalled" => Self::Stalled,
+            "finished" => Self::Finished,
+            "open-item" => Self::OpenItem,
+            "coverage" => Self::Coverage,
+            "exception" => Self::Exception,
+            "debt" => Self::Debt,
+            "drift" => Self::Drift,
+            "plugin" => Self::Plugin,
+            _ => return None,
+        })
+    }
+
+    /// Kebab-case name of this audit kind.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Stale => "stale",
+            Self::Orphan => "orphan",
+            Self::Gap => "gap",
+            Self::Stalled => "stalled",
+            Self::Finished => "finished",
+            Self::OpenItem => "open-item",
+            Self::Coverage => "coverage",
+            Self::Exception => "exception",
+            Self::Debt => "debt",
+            Self::Drift => "drift",
+            Self::Plugin => "plugin",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Item {
     pub kind: Kind,

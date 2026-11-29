@@ -12,7 +12,29 @@ pub fn run(c: &Corpus, docs: &[usize], out: &mut Vec<Item>) {
         let d = &c.docs[i];
         let status = d.status().unwrap_or_default();
         let (limit, what) = match (d.id.ty.as_str(), status.as_str()) {
-            ("plan", "active") => (a.stalled_days, "active plan has no update"),
+            ("plan", "active") => {
+                if let Some(review_by) = d.str_field("review_by")
+                    && let Some(day) = stamp::utc_day(&review_by)
+                {
+                    if day >= today {
+                        continue;
+                    }
+                    out.push(Item {
+                        kind: Kind::Stalled,
+                        subject: d.id.to_string(),
+                        path: d.path.clone(),
+                        line: 1,
+                        detail: format!("active plan was due for review on {review_by}"),
+                        next: Some(format!(
+                            "spec set {} review_by=<YYYY-MM-DD> --write   # or {}",
+                            crate::suggest::shell::word(&d.id),
+                            super::archive(c, i)
+                        )),
+                    });
+                    continue;
+                }
+                (a.stalled_days, "active plan has no update")
+            }
             (_, "draft") => (a.draft_days, "draft not decided"),
             _ => continue,
         };

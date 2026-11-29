@@ -137,3 +137,79 @@ fn w1_ratcheted_warning_counts_may_fall_but_not_rise() {
     let rec: Value = serde_json::from_str(&r.read(".spec-ratchet.json")).unwrap();
     assert_eq!(rec["counts"]["V3"]["external.memory"], 1, "{rec}");
 }
+
+fn backdate_updated(r: &common::Repo, id: &str, date: &str) {
+    let path = common::doc_path(r, id);
+    let next: Vec<String> = r
+        .read(&path)
+        .lines()
+        .map(|l| if l.starts_with("updated:") { format!("updated: {date}") } else { l.to_string() })
+        .collect();
+    r.write(&path, &(next.join("\n") + "\n"));
+}
+
+#[test]
+fn stalled_honours_review_by_on_active_plans() {
+    let r = common::repo();
+    let future = r.new_doc("plan", "services/shop", "Future review");
+    assert_eq!(r.json(&["set", &future, "status=active", "review_by=2099-01-01", "--write"]).0, 0);
+    backdate_updated(&r, &future, "2020-01-01");
+
+    let overdue = r.new_doc("plan", "services/shop", "Overdue review");
+    assert_eq!(r.json(&["set", &overdue, "status=active", "review_by=2020-01-01", "--write"]).0, 0);
+
+    let plain = r.new_doc("plan", "services/shop", "Plain old plan");
+    assert_eq!(r.json(&["set", &plain, "status=active", "--write"]).0, 0);
+    backdate_updated(&r, &plain, "2020-01-01");
+
+    let (code, v) = r.json(&["audit", "--kind", "stalled"]);
+    assert_eq!(code, 0, "{v}");
+    let items = v["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{v}");
+    let item_for = |id: &str| items.iter().find(|i| i["subject"] == id);
+    assert!(item_for(&future).is_none(), "future review_by must not be stalled: {v}");
+    assert!(item_for(&overdue).unwrap()["detail"].as_str().unwrap().contains("due for review on 2020-01-01"), "{v}");
+    assert!(item_for(&plain).unwrap()["detail"].as_str().unwrap().contains("has no update"), "{v}");
+}
+
+#[test]
+fn w1_ratchet_holds_audit_kinds_and_refuses_unknown_kind() {
+    let r = common::repo();
+    r.write(
+        "spec.toml",
+        &(r.read("spec.toml") + "\n[ratchet]\naudit_kinds = [\"stalled\"]\nfile = \".spec-ratchet.json\"\n"),
+    );
+    let p1 = r.new_doc("plan", "services/shop", "First stalled");
+    assert_eq!(r.json(&["set", &p1, "status=active", "review_by=2020-01-01", "--write"]).0, 0);
+
+    let (code, v) = r.json(&["check"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(w1(&v), [("warn".into(), "no recorded counts for audit:stalled; record them".into())], "{v}");
+    let (code, v) = r.json(&["check", "--write-ratchet", "--yes"]);
+    assert_eq!((code, &v["written"]), (0, &Value::Bool(true)), "{v}");
+    let rec: Value = serde_json::from_str(&r.read(".spec-ratchet.json")).unwrap();
+    assert_eq!(rec["counts"]["audit:stalled"]["shop"], 1, "{rec}");
+
+    let p2 = r.new_doc("plan", "services/shop", "Second stalled");
+    assert_eq!(r.json(&["set", &p2, "status=active", "review_by=2020-01-01", "--write"]).0, 0);
+    let (code, v) = r.json(&["check"]);
+    assert_eq!(code, 1, "{v}");
+    let msg = "audit stalled items of shop rose from 1 to 2; fix the new ones (the record only falls)";
+    assert_eq!(w1(&v), [("error".into(), msg.into())], "{v}");
+    let fix =
+        v["items"].as_array().unwrap().iter().find(|f| f["rule"] == "W1").unwrap()["fix"]["cmd"].as_str().unwrap();
+    assert!(fix.contains("spec audit --kind stalled"), "{v}");
+
+    assert_eq!(r.json(&["set", &p1, "review_by=2099-01-01", "--write"]).0, 0);
+    assert_eq!(r.json(&["set", &p2, "review_by=2099-01-01", "--write"]).0, 0);
+    let (code, v) = r.json(&["check"]);
+    assert_eq!((code, v["ratchet"]["fell"].as_u64()), (0, Some(1)), "{v}");
+    assert_eq!(r.json(&["check", "--write-ratchet", "--yes"]).0, 0);
+    let rec: Value = serde_json::from_str(&r.read(".spec-ratchet.json")).unwrap();
+    assert_eq!(rec["counts"]["audit:stalled"], serde_json::json!({}), "{rec}");
+
+    r.write("spec.toml", &r.read("spec.toml").replace("[\"stalled\"]", "[\"bogus\"]"));
+    let (code, v) = r.json(&["check"]);
+    assert_eq!(code, 1, "{v}");
+    assert!(w1(&v).iter().any(|(sev, m)| sev == "error" && m.contains("unknown audit kind 'bogus'")), "{v}");
+}

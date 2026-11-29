@@ -14,7 +14,7 @@ pub(super) fn write_ratchet(s: &session::Session, a: &CheckArgs, report: &Report
         return Ok(Output::error(
             "check",
             crate::output::Code::Usage,
-            "--write-ratchet needs [ratchet] rules and file in spec.toml, a readable record, and a full run of those rules",
+            "--write-ratchet needs [ratchet] rules or audit_kinds and file in spec.toml, a readable record, and a full run of those rules",
             Some("spec explain W1".into()),
         )
         .field("written", false));

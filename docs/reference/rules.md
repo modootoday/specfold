@@ -201,10 +201,10 @@ submodule belongs to that repository, so only a budget that names the submodule 
 it: one whose literal prefix (the segments before the first wildcard) is the submodule's path or
 lies below it, such as `vendor/lib/AGENTS.md`; `**/AGENTS.md` does not.
 
-W1 keeps a pile of warnings from growing while it is worked down. `[ratchet] rules = ["L8"]` and
-`file = ".spec/ratchet.json"` record, per rule and owner, the warnings a full run finds; a later
-full run that finds more fails, and `spec check --write-ratchet --yes` takes every count that fell.
-A count only rises by editing the record, which a review then sees.
+W1 keeps a pile of warnings or audit items from growing while it is worked down. `[ratchet] rules = ["L8"]`,
+`audit_kinds = ["stalled"]` and `file = ".spec/ratchet.json"` record, per rule or `audit:<kind>` and owner,
+the warnings or items a full run finds; a later full run that finds more fails, and `spec check --write-ratchet --yes`
+takes every count that fell. A count only rises by editing the record, which a review then sees.
 
 ## Guards
 

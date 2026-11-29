@@ -81,7 +81,7 @@ pub fn run(c: &Corpus, g: &Graph, range: Range, opts: &Options, sel: &Selection)
     // W1 counts what the other rules found, so it runs after them, on full runs only.
     let ratchet = if scope.is_all() && rules_run.contains(&"W1") {
         let mut held = vec![];
-        let j = super::limits::ratchet::findings(c, &findings, &rules_run, &mut held);
+        let j = super::limits::ratchet::findings(c, g, &findings, &rules_run, &mut held);
         findings.extend(held);
         order(&mut findings);
         j

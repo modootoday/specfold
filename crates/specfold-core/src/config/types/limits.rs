@@ -37,13 +37,24 @@ pub struct GeneratedSection {
     pub manifest: Option<String>,
 }
 
-/// `[ratchet]`: rules whose warning counts per owner may only fall.
+/// `[ratchet]`: rules and audit kinds whose counts per owner may only fall.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RatchetSection {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<String>,
+    /// Audit kinds (`stale`, `orphan`, `gap`, `stalled`, `finished`, `open-item`, `coverage`,
+    /// `exception`, `debt`, `drift`, `plugin`) whose item counts per owner may only fall.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audit_kinds: Vec<String>,
     /// The committed record of the counts, relative to the spec home.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+}
+
+impl RatchetSection {
+    /// True when neither rules nor audit kinds are configured.
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty() && self.audit_kinds.is_empty()
+    }
 }

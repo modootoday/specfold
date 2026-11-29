@@ -1,13 +1,18 @@
 //! `[ratchet]`: warning counts per rule and owner, recorded in a committed file, that may only
 //! fall. Rule W1 judges a full run against the record; `spec check --write-ratchet` lowers it.
 
+use crate::check::audit::types::{Filter, Kind};
 use crate::check::finding::{Finding, Severity};
 use crate::corpus::Corpus;
+use crate::corpus::graph::Graph;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const SCHEMA: &str = "spec.ratchet.v1";
+
+/// Key prefix for ratcheted audit kinds inside `spec.ratchet.v1` counts.
+pub const AUDIT_PREFIX: &str = "audit:";
 
 /// Counts keyed rule, then owner.
 pub type Counts = BTreeMap<String, BTreeMap<String, usize>>;
@@ -56,6 +61,26 @@ pub fn count(c: &Corpus, findings: &[Finding], ran: &[&str]) -> Counts {
     out
 }
 
+/// Item counts for the requested audit kinds, keyed `audit:<kind>` then owner.
+pub fn count_audit(c: &Corpus, g: &Graph, kinds: &[Kind]) -> Counts {
+    let mut out: Counts = kinds.iter().map(|k| (format!("{AUDIT_PREFIX}{}", k.as_str()), BTreeMap::new())).collect();
+    if kinds.is_empty() {
+        return out;
+    }
+    let mut diag = crate::check::audit::diagnose::run(c, g, &Filter { owners: vec![], kinds: kinds.to_vec() });
+    if kinds.contains(&Kind::Plugin) {
+        crate::check::audit::plugins::run(c, g, &mut diag.items);
+    }
+    for item in diag.items {
+        let key = format!("{AUDIT_PREFIX}{}", item.kind.as_str());
+        let owner = if item.kind == Kind::Gap { item.subject } else { owner_of(c, &item.path) };
+        if let Some(per) = out.get_mut(&key) {
+            *per.entry(owner).or_default() += 1;
+        }
+    }
+    out
+}
+
 pub fn judge(rec: &Record, now: Counts) -> Judged {
     let mut j = Judged::default();
     for (rule, per) in &now {
@@ -98,7 +123,9 @@ pub fn lowered(rec: Option<&Record>, j: &Judged) -> Record {
 
 /// The record named by `[ratchet] file`; None when it does not exist yet.
 pub fn load(c: &Corpus) -> Result<Option<Record>> {
-    let Some(rel) = &c.cfg.raw.ratchet.file else { bail!("[ratchet] rules is set but [ratchet] file is not") };
+    let Some(rel) = &c.cfg.raw.ratchet.file else {
+        bail!("[ratchet] rules or audit_kinds is set but [ratchet] file is not")
+    };
     let path = c.cfg.spec_home.join(rel);
     if !path.exists() {
         return Ok(None);
@@ -121,12 +148,40 @@ pub fn write(c: &Corpus, r: &Record) -> Result<String> {
     Ok(rel)
 }
 
-/// W1's findings for a full run: an error per rise, a warning per rule not yet recorded, and an
-/// error when the record cannot be read. Returns the judgement for the summary.
-pub fn findings(c: &Corpus, findings: &[Finding], ran: &[&str], out: &mut Vec<Finding>) -> Option<Judged> {
-    if c.cfg.raw.ratchet.rules.is_empty() {
+fn parse_audit_kinds(raw: &[String]) -> std::result::Result<Vec<Kind>, String> {
+    raw.iter().map(|s| Kind::parse(s).ok_or_else(|| s.clone())).collect()
+}
+
+fn rise_finding(file: &str, key: &str, owner: &str, was: usize, now: usize) -> Finding {
+    if let Some(kind) = key.strip_prefix(AUDIT_PREFIX) {
+        let msg =
+            format!("audit {kind} items of {owner} rose from {was} to {now}; fix the new ones (the record only falls)");
+        return Finding::error("W1", file, 1, msg)
+            .fix_cmd(format!("spec audit --kind {kind} --owner {}", crate::suggest::shell::word(owner)));
+    }
+    let msg = format!("{key} warnings of {owner} rose from {was} to {now}; fix the new ones (the record only falls)");
+    Finding::error("W1", file, 1, msg).fix_cmd(format!("spec check --rule {key}"))
+}
+
+/// W1's findings for a full run: an error per rise, a warning per rule or audit kind not yet
+/// recorded, and an error when the record or config cannot be read. Returns the judgement for the
+/// summary.
+pub fn findings(c: &Corpus, g: &Graph, findings: &[Finding], ran: &[&str], out: &mut Vec<Finding>) -> Option<Judged> {
+    if c.cfg.raw.ratchet.is_empty() {
         return None;
     }
+    let kinds = match parse_audit_kinds(&c.cfg.raw.ratchet.audit_kinds) {
+        Ok(k) => k,
+        Err(bad) => {
+            out.push(Finding::error(
+                "W1",
+                "spec.toml",
+                1,
+                format!("unknown audit kind '{bad}' ({}); next: spec explain W1", Kind::ALL_NAMES),
+            ));
+            return None;
+        }
+    };
     let file = c.cfg.raw.ratchet.file.clone().unwrap_or_else(|| "spec.toml".into());
     let rec = match load(c) {
         Ok(r) => r,
@@ -135,13 +190,12 @@ pub fn findings(c: &Corpus, findings: &[Finding], ran: &[&str], out: &mut Vec<Fi
             return None;
         }
     };
-    let now = count(c, findings, ran);
+    let mut now = count(c, findings, ran);
+    now.extend(count_audit(c, g, &kinds));
     let empty = Record { schema: SCHEMA.into(), counts: Counts::new() };
     let j = judge(rec.as_ref().unwrap_or(&empty), now);
-    for (rule, owner, was, now) in &j.rises {
-        let msg =
-            format!("{rule} warnings of {owner} rose from {was} to {now}; fix the new ones (the record only falls)");
-        out.push(Finding::error("W1", &file, 1, msg).fix_cmd(format!("spec check --rule {rule}")));
+    for (key, owner, was, now) in &j.rises {
+        out.push(rise_finding(&file, key, owner, *was, *now));
     }
     if !j.unrecorded.is_empty() {
         let msg = format!("no recorded counts for {}; record them", j.unrecorded.join(", "));

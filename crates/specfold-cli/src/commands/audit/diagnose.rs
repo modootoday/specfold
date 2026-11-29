@@ -3,27 +3,12 @@
 use crate::cli::args::verify::AuditArgs;
 use crate::output::Output;
 use crate::session::Session;
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow};
 use serde_json::to_value;
 use specfold_core::check::audit::{self, Diagnosis, Filter, Kind};
 
 pub fn kind(s: &str) -> Result<Kind> {
-    Ok(match s {
-        "stale" => Kind::Stale,
-        "orphan" => Kind::Orphan,
-        "gap" => Kind::Gap,
-        "stalled" => Kind::Stalled,
-        "finished" => Kind::Finished,
-        "open-item" => Kind::OpenItem,
-        "coverage" => Kind::Coverage,
-        "exception" => Kind::Exception,
-        "debt" => Kind::Debt,
-        "drift" => Kind::Drift,
-        "plugin" => Kind::Plugin,
-        other => bail!(
-            "unknown audit kind '{other}' (stale, orphan, gap, stalled, finished, open-item, coverage, exception, debt, drift, plugin)"
-        ),
-    })
+    Kind::parse(s).ok_or_else(|| anyhow!("unknown audit kind '{s}' ({})", Kind::ALL_NAMES))
 }
 
 pub fn diagnose(s: &Session, a: &AuditArgs) -> Result<Diagnosis> {

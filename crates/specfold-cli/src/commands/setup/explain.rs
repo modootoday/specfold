@@ -86,8 +86,8 @@ const CONFIG_HELP: &[(&str, &str)] = &[
         "\"<file>[#<key>]\": a JSON or TOML manifest of files another tool generates (entries with path and optionally source or sources). Generated copies are left out of agent-asset and citation checks, their sources are checked; rule G2 reports a manifest that cannot be read and a source that does not exist.",
     ),
     (
-        "[ratchet] rules, file",
-        "Rules whose warning counts, per rule and per owner, may only fall (rule W1): a full spec check fails when a count rises above the committed record in file; spec check --write-ratchet --yes lowers the record to a run and records rules not yet in it.",
+        "[ratchet] rules, audit_kinds, file",
+        "Rules and audit kinds whose warning or item counts, per rule/kind and per owner, may only fall (rule W1): a full spec check fails when a count rises above the committed record in file; spec check --write-ratchet --yes lowers the record to a run and records entries not yet in it.",
     ),
     (
         "[translations] layout, languages, source_lang, strict",
