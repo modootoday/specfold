@@ -9,6 +9,9 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod carry;
+pub use carry::follow_move;
+
 pub const SCHEMA: &str = "spec.ratchet.v1";
 
 /// Key prefix for ratcheted audit kinds inside `spec.ratchet.v1` counts.

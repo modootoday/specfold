@@ -213,3 +213,34 @@ fn w1_ratchet_holds_audit_kinds_and_refuses_unknown_kind() {
     assert_eq!(code, 1, "{v}");
     assert!(w1(&v).iter().any(|(sev, m)| sev == "error" && m.contains("unknown audit kind 'bogus'")), "{v}");
 }
+
+#[test]
+fn w1_a_move_to_another_owner_carries_its_ratcheted_counts() {
+    let r = common::repo();
+    r.write(
+        "spec.toml",
+        &(r.read("spec.toml") + "\n[ratchet]\naudit_kinds = [\"stalled\"]\nfile = \".spec-ratchet.json\"\n"),
+    );
+    let kept = r.new_doc("plan", "services/shop", "Stalled and staying");
+    let moving = r.new_doc("plan", "services/shop", "Stalled and moving");
+    for id in [&kept, &moving] {
+        assert_eq!(r.json(&["set", id, "status=active", "review_by=2020-01-01", "--write"]).0, 0);
+    }
+    assert_eq!(r.json(&["check", "--write-ratchet", "--yes"]).0, 0);
+    let before = r.read(".spec-ratchet.json");
+
+    let (code, v) = r.json(&["mv", &moving, "--owner", "blog"]);
+    assert_eq!((code, v["ratchet"].as_str()), (0, Some(".spec-ratchet.json")), "{v}");
+    assert_eq!(r.read(".spec-ratchet.json"), before, "a preview must not write");
+
+    let (code, v) = r.json(&["mv", &moving, "--owner", "blog", "--write"]);
+    assert_eq!(code, 0, "{v}");
+    let rec: Value = serde_json::from_str(&r.read(".spec-ratchet.json")).unwrap();
+    assert_eq!(rec["counts"]["audit:stalled"], serde_json::json!({"blog": 1, "shop": 1}), "{rec}");
+    let (_, v) = r.json(&["check"]);
+    assert!(w1(&v).is_empty(), "{v}");
+    assert_eq!((v["ratchet"]["rose"].as_u64(), v["ratchet"]["fell"].as_u64()), (Some(0), Some(0)), "{v}");
+
+    let (code, v) = r.json(&["mv", &kept, "--slug", "stalled-and-renamed", "--write"]);
+    assert_eq!((code, &v["ratchet"]), (0, &Value::Null), "a move inside one owner carries nothing: {v}");
+}

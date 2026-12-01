@@ -204,7 +204,9 @@ lies below it, such as `vendor/lib/AGENTS.md`; `**/AGENTS.md` does not.
 W1 keeps a pile of warnings or audit items from growing while it is worked down. `[ratchet] rules = ["L8"]`,
 `audit_kinds = ["stalled"]` and `file = ".spec/ratchet.json"` record, per rule or `audit:<kind>` and owner,
 the warnings or items a full run finds; a later full run that finds more fails, and `spec check --write-ratchet --yes`
-takes every count that fell. A count only rises by editing the record, which a review then sees.
+takes every count that fell. A count only rises by editing the record, which a review then sees. `spec mv` to
+another owner carries the moved document's recorded counts to that owner in the same write, so the move alone
+is neither a rise nor a fall.
 
 ## Guards
 

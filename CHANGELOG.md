@@ -3,6 +3,16 @@
 Release notes for each version are also on
 [GitHub releases](https://github.com/modootoday/specfold/releases).
 
+## Unreleased
+
+### Changed
+
+- `spec mv` to another owner carries the moved document's `[ratchet]` counts with it: for every ratcheted rule
+  and audit kind, what the document counts today moves from the old owner's entry to the new owner's in the
+  record, in the same write and shown in the preview (`ratchet` in `--json`). The record's total does not
+  change, so the next full `spec check` reports no W1 rise for the new owner and no fall for the old one. A
+  move inside one owner, and the `gap` kind (counted per owner, not per file), change nothing.
+
 ## 0.12.0 - 2026-11-29
 
 ### Added

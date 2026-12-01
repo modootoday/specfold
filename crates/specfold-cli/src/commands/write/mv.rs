@@ -7,13 +7,33 @@ use crate::session;
 use anyhow::Result;
 use serde_json::json;
 use specfold_core::authoring::mv::{self, Move};
-use specfold_core::model::Tier;
+use specfold_core::authoring::plan::Plan;
+use specfold_core::check::Options;
+use specfold_core::check::limits::ratchet;
+use specfold_core::model::{DocId, Tier};
 use specfold_core::workspace::vcs;
+
+/// A move to another owner carries the document's ratcheted counts to that owner in the same
+/// plan, so the move alone raises or lowers no owner's count. Returns the record it rewrites.
+fn carry_ratchet(s: &session::Session, idx: usize, to: &str, plan: &mut Plan) -> Result<Option<String>> {
+    let d = &s.corpus.docs[idx];
+    let Some(to) = DocId::parse(to) else { return Ok(None) };
+    if plan.changes.is_empty() || to.owner == d.id.owner {
+        return Ok(None);
+    }
+    let old = d.dir.clone().unwrap_or_else(|| d.path.clone());
+    let commands = crate::cli::describe::commands().into_iter().map(|c| c.name).collect();
+    let opts = Options { commands, ..Options::default() };
+    let owners = (d.id.owner.as_str(), to.owner.as_str());
+    let Some((rel, text)) = ratchet::follow_move(&s.corpus, &s.graph, &opts, &old, owners)? else { return Ok(None) };
+    plan.write(rel.clone(), text, false);
+    Ok(Some(rel))
+}
 
 pub fn run(g: &Global, a: &MvArgs) -> Result<Output> {
     let s = session::open(g)?;
     let idx = session::resolve(&s, &a.doc)?;
-    let (moved, plan) = mv::plan(
+    let (moved, mut plan) = mv::plan(
         &s.corpus,
         idx,
         &Move {
@@ -34,6 +54,9 @@ pub fn run(g: &Global, a: &MvArgs) -> Result<Output> {
         ));
     let old_path = s.corpus.docs[idx].path.clone();
     let mut o = o;
+    if let Some(record) = carry_ratchet(&s, idx, &moved.to, &mut plan)? {
+        o = o.field("ratchet", record);
+    }
     let mut cited = 0;
     if a.cited_paths {
         // Plain-text paths in READMEs and notes are not references, so mv does not rewrite
