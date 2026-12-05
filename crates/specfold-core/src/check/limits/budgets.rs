@@ -38,9 +38,9 @@ fn literal_prefix(glob: &str) -> String {
     segs.join("/")
 }
 
-/// The submodule among `links` that `path` lies inside, if any.
+/// The deepest submodule among `links` that `path` lies inside, if any.
 pub fn gitlink_of<'a>(links: &'a [String], path: &str) -> Option<&'a str> {
-    links.iter().map(String::as_str).find(|l| crate::paths::is_below(path, l))
+    links.iter().map(String::as_str).filter(|l| crate::paths::is_below(path, l)).max_by_key(|l| l.len())
 }
 
 /// The budgets that judge `path`: those whose glob matches it, except that inside a submodule
@@ -194,6 +194,17 @@ mod tests {
         assert_eq!(globs("vendor/lib/x/AGENTS.md"), Vec::<String>::new());
         assert_eq!(globs("AGENTS.md"), ["**/AGENTS.md"]);
         assert_eq!(gitlink_of(&links, "vendor/lib"), None);
+    }
+
+    #[test]
+    fn nested_gitlinks_given_a_deep_path_choose_the_longest_link() {
+        let links = vec!["apps/shop".to_string(), "apps/shop/vendor/lib".to_string()];
+        assert_eq!(gitlink_of(&links, "apps/shop/vendor/lib/a.md"), Some("apps/shop/vendor/lib"));
+        assert_eq!(gitlink_of(&links, "apps/shop/a.md"), Some("apps/shop"));
+        let list = [b("apps/shop/**/AGENTS.md", Some(1), None), b("apps/shop/vendor/lib/**/AGENTS.md", Some(1), None)];
+        let globs = |p: &str| applicable(&list, &links, p).into_iter().map(|b| b.glob).collect::<Vec<_>>();
+        assert_eq!(globs("apps/shop/vendor/lib/AGENTS.md"), ["apps/shop/vendor/lib/**/AGENTS.md"]);
+        assert_eq!(globs("apps/shop/AGENTS.md"), ["apps/shop/**/AGENTS.md"]);
     }
 
     #[test]

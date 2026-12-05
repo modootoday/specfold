@@ -2,7 +2,8 @@
 //! changed between its two commits, which only the submodule's own checkout can list.
 
 use super::repo::{git, git_inner, split_nul};
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 /// Which change of the outer repository to read gitlinks from.
 #[derive(Debug, Clone, Copy)]
@@ -165,11 +166,44 @@ pub fn gitlink_holds(root: &Path, link: &str, rest: &str) -> Option<bool> {
 /// Repository-relative paths of every gitlink (submodule) the index records.
 pub fn gitlinks(root: &Path) -> Vec<String> {
     let Some(out) = git(root, &["ls-files", "-s", "-z"]) else { return vec![] };
+    gitlink_paths(out)
+}
+
+fn gitlink_paths(out: Vec<u8>) -> Vec<String> {
     split_nul(out)
         .into_iter()
         .filter(|e| e.starts_with("160000 "))
         .filter_map(|e| e.split_once('\t').map(|(_, p)| p.to_string()))
         .collect()
+}
+
+/// The root's gitlinks plus those inside each checked-out gitlink, recursively, as root-relative
+/// paths. A gitlink that is not checked out contributes only itself.
+pub fn gitlinks_nested(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for link in gitlinks(root) {
+        collect_nested(root, &link, &mut out, &mut seen);
+    }
+    out
+}
+
+fn collect_nested(root: &Path, link: &str, out: &mut Vec<String>, seen: &mut HashSet<PathBuf>) {
+    out.push(link.to_string());
+    let dir = root.join(link);
+    if !dir.join(".git").exists() {
+        return;
+    }
+    // A link directory that resolves to a checkout already walked (a symlink to an ancestor)
+    // would list itself forever.
+    let Ok(real) = dir.canonicalize() else { return };
+    if !seen.insert(real) {
+        return;
+    }
+    let Some(listed) = git_inner(&dir, &["ls-files", "-s", "-z"]) else { return };
+    for inner in gitlink_paths(listed) {
+        collect_nested(root, &format!("{link}/{inner}"), out, seen);
+    }
 }
 
 #[cfg(test)]
@@ -216,6 +250,58 @@ mod tests {
         std::fs::remove_file(sub.join(".git")).unwrap();
         let e = expand(&outer, Side::Staged);
         assert_eq!((e.files.len(), e.missing), (0, vec!["libs/lib".to_string()]));
+    }
+
+    #[test]
+    fn nested_submodule_in_checked_out_link_is_listed_with_its_prefix() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mk = |name: &str| {
+            let d = tmp.path().join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            run(&d, &["init", "-q"]);
+            std::fs::write(d.join("a.md"), "a").unwrap();
+            run(&d, &["add", "a.md"]);
+            run(&d, &["commit", "-qm", "a"]);
+            d
+        };
+        let auth = mk("auth");
+        let shop = mk("shop");
+        run(&shop, &["submodule", "add", "-q", auth.to_str().unwrap(), "vendor/auth"]);
+        run(&shop, &["commit", "-qm", "nest"]);
+        let outer = mk("outer");
+        run(&outer, &["submodule", "add", "-q", shop.to_str().unwrap(), "services/shop"]);
+        run(&outer, &["submodule", "update", "-q", "--init", "--recursive"]);
+        run(&outer, &["commit", "-qm", "pin"]);
+        assert_eq!(gitlinks(&outer), vec!["services/shop".to_string()]);
+        assert_eq!(gitlinks_nested(&outer), vec!["services/shop".to_string(), "services/shop/vendor/auth".to_string()]);
+        std::fs::remove_file(outer.join("services/shop/.git")).unwrap();
+        assert_eq!(gitlinks_nested(&outer), vec!["services/shop".to_string()]);
+    }
+
+    #[test]
+    fn nested_walk_given_an_already_seen_checkout_stops_without_descending() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mk = |name: &str| {
+            let d = tmp.path().join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            run(&d, &["init", "-q"]);
+            std::fs::write(d.join("a.md"), "a").unwrap();
+            run(&d, &["add", "a.md"]);
+            run(&d, &["commit", "-qm", "a"]);
+            d
+        };
+        let auth = mk("auth");
+        let shop = mk("shop");
+        run(&shop, &["submodule", "add", "-q", auth.to_str().unwrap(), "vendor/auth"]);
+        run(&shop, &["commit", "-qm", "nest"]);
+        let outer = mk("outer");
+        run(&outer, &["submodule", "add", "-q", shop.to_str().unwrap(), "services/shop"]);
+        run(&outer, &["submodule", "update", "-q", "--init", "--recursive"]);
+        let mut seen = HashSet::from([outer.join("services/shop").canonicalize().unwrap()]);
+        let mut out = Vec::new();
+        collect_nested(&outer, "services/shop", &mut out, &mut seen);
+        assert_eq!(out, vec!["services/shop".to_string()]);
+        assert_eq!(gitlinks_nested(&outer).len(), 2);
     }
 
     #[test]

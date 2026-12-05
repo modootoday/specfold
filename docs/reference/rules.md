@@ -199,7 +199,8 @@ files with `spec check --rule B1 --path <file> --json` (see the configuration re
 JSON). Generated files are measured too, since their size is what a reader loads. A file inside a
 submodule belongs to that repository, so only a budget that names the submodule explicitly judges
 it: one whose literal prefix (the segments before the first wildcard) is the submodule's path or
-lies below it, such as `vendor/lib/AGENTS.md`; `**/AGENTS.md` does not.
+lies below it, such as `vendor/lib/AGENTS.md`; `**/AGENTS.md` does not. A gitlink nested inside
+another one is its own repository: a budget reaches into it only when its glob names a path inside it.
 
 W1 keeps a pile of warnings or audit items from growing while it is worked down. `[ratchet] rules = ["L8"]`,
 `audit_kinds = ["stalled"]` and `file = ".spec/ratchet.json"` record, per rule or `audit:<kind>` and owner,

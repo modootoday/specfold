@@ -3,6 +3,14 @@
 Release notes for each version are also on
 [GitHub releases](https://github.com/modootoday/specfold/releases).
 
+## Unreleased
+
+### Changed
+
+- B1 sees gitlinks nested inside checked-out gitlinks. A gitlink inside another one is its own repository, so a
+  budget reaches into it only when its glob names a path inside it; the deepest gitlink owns a path. A link
+  directory that is a symlink to an ancestor checkout is walked once.
+
 ## 0.13.0 - 2026-12-01
 
 ### Changed

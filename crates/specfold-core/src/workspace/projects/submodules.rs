@@ -15,6 +15,18 @@ pub fn submodules(root: &Path) -> Vec<String> {
     out
 }
 
+/// `submodules` plus the gitlinks nested inside checked-out ones, for callers that need the
+/// deepest owner of a path.
+pub fn submodules_nested(root: &Path) -> Vec<String> {
+    let mut out = submodules(root);
+    for p in crate::workspace::vcs::gitlinks_nested(root) {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
 /// Every submodule with the `url` `.gitmodules` gives it, in the order of `submodules`; a gitlink
 /// that `.gitmodules` does not declare has none.
 pub fn submodule_urls(root: &Path) -> Vec<(String, Option<String>)> {

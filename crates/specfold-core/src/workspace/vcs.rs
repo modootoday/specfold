@@ -20,6 +20,7 @@ pub use pinned::staged_pin_texts;
 pub use refs::{commit_diff, commit_log, head, is_ancestor_of_head, parent_or_empty, resolve, upstream};
 pub use repo::{git_root, is_repo};
 pub use submodules::{
-    Expansion, GitlinkMove, Side, expand as expand_submodules, gitlink_holds, gitlinks, submodule_changes,
+    Expansion, GitlinkMove, Side, expand as expand_submodules, gitlink_holds, gitlinks, gitlinks_nested,
+    submodule_changes,
 };
 pub use tracked::{TrackedSet, blob_id, committed, ignored, past_blobs, tracked};
