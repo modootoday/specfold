@@ -100,6 +100,11 @@ fn set_previews_without_write_and_the_write_matches_the_diff() {
     let r = common::repo();
     let id = r.new_doc("sot", "services/shop", "Cart rules");
     let path = r.json(&["resolve", &id]).1["path"].as_str().unwrap().to_string();
+    // A document created in the same second as a preview gets no updated hunk; an old stamp
+    // gives both previews the same hunks whichever second they run in.
+    let created = r.read(&path);
+    let stamp = created.lines().find(|l| l.starts_with("updated: ")).unwrap().to_string();
+    r.write(&path, &created.replacen(&stamp, "updated: 2020-01-01T00:00:00Z", 1));
     let before = r.read(&path);
     let mut previews = vec![];
     for extra in [vec![], vec!["--dry-run"]] {
