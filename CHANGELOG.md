@@ -3,7 +3,7 @@
 Release notes for each version are also on
 [GitHub releases](https://github.com/modootoday/specfold/releases).
 
-## Unreleased
+## 0.15.0 - 2026-12-06
 
 ### Added
 
