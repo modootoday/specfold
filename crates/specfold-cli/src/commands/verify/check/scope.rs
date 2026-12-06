@@ -115,7 +115,7 @@ pub(super) fn repo_paths(s: &session::Session, named: &[String]) -> Vec<String> 
 pub(super) fn budget_measures(s: &session::Session, named: &[String]) -> serde_json::Value {
     use specfold_core::check::limits::budgets;
     let Ok(list) = budgets::load(&s.corpus.cfg) else { return serde_json::json!([]) };
-    let links = specfold_core::workspace::projects::submodules_nested(&s.corpus.cfg.spec_home);
+    let links = budgets::guarded_links(&s.corpus.cfg);
     let measured: Vec<budgets::Measure> = named
         .iter()
         .filter_map(|p| {
@@ -131,7 +131,7 @@ pub(super) fn budget_measures(s: &session::Session, named: &[String]) -> serde_j
 pub(super) fn budget_out_of_scope(s: &session::Session, named: &[String]) -> Vec<(String, String)> {
     use specfold_core::check::limits::budgets;
     let list = budgets::load(&s.corpus.cfg).unwrap_or_default();
-    let links = specfold_core::workspace::projects::submodules_nested(&s.corpus.cfg.spec_home);
+    let links = budgets::guarded_links(&s.corpus.cfg);
     named
         .iter()
         .filter_map(|p| {

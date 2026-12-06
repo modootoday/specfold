@@ -201,6 +201,9 @@ submodule belongs to that repository, so only a budget that names the submodule 
 it: one whose literal prefix (the segments before the first wildcard) is the submodule's path or
 lies below it, such as `vendor/lib/AGENTS.md`; `**/AGENTS.md` does not. A gitlink nested inside
 another one is its own repository: a budget reaches into it only when its glob names a path inside it.
+A repository that keeps its own submodules to the same limits sets `[budgets] own_submodules = true`:
+every matching budget then judges files in its gitlinks and `.gitmodules` entries, while a gitlink
+nested inside one of them still needs a budget naming it.
 
 W1 keeps a pile of warnings or audit items from growing while it is worked down. `[ratchet] rules = ["L8"]`,
 `audit_kinds = ["stalled"]` and `file = ".spec/ratchet.json"` record, per rule or `audit:<kind>` and owner,

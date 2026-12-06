@@ -106,15 +106,13 @@ fn b1_a_full_run_measures_every_file_a_budget_names() {
 }
 
 fn git_in(dir: &std::path::Path, args: &[&str]) {
-    let ok = std::process::Command::new("git")
+    let out = std::process::Command::new("git")
         .args(["-c", "user.email=t@t", "-c", "user.name=t", "-c", "protocol.file.allow=always"])
         .args(args)
         .current_dir(dir)
         .output()
-        .unwrap()
-        .status
-        .success();
-    assert!(ok, "git {args:?}");
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
 /// A repository whose submodule `vendor/lib` holds an AGENTS.md of three lines, beside a root
@@ -169,6 +167,41 @@ fn b1_a_budget_whose_literal_prefix_reaches_a_gitlink_judges_inside_it() {
         v["budgets"][0]["limits"].as_array().unwrap().iter().map(|l| l["glob"].as_str().unwrap()).collect();
     assert_eq!(limits, ["vendor/lib/AGENTS.md"], "{v}");
     assert!(v.get("out_of_scope").is_none(), "{v}");
+}
+
+#[test]
+fn b1_own_submodules_judges_an_own_gitlink_but_not_one_nested_in_it() {
+    let inner = common::Repo::new(tempfile::tempdir().unwrap());
+    git_in(inner.path(), &["init", "-q", "-b", "main"]);
+    inner.write("AGENTS.md", "one\ntwo\nthree\n");
+    git_in(inner.path(), &["add", "-A"]);
+    git_in(inner.path(), &["commit", "-qm", "inner"]);
+    let lib = common::Repo::new(tempfile::tempdir().unwrap());
+    git_in(lib.path(), &["init", "-q", "-b", "main"]);
+    lib.write("AGENTS.md", "one\ntwo\nthree\n");
+    git_in(lib.path(), &["submodule", "add", "-q", inner.path().to_str().unwrap(), "vendor/inner"]);
+    git_in(lib.path(), &["add", "-A"]);
+    git_in(lib.path(), &["commit", "-qm", "lib"]);
+    let r = common::repo();
+    git_in(r.path(), &["submodule", "add", "-q", lib.path().to_str().unwrap(), "vendor/shop"]);
+    git_in(r.path(), &["-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init", "--recursive"]);
+    r.write(
+        "spec.toml",
+        &(r.read("spec.toml")
+            + "[budgets]\nown_submodules = true\n[budgets.paths]\n\"**/AGENTS.md\" = { lines = 1 }\n"),
+    );
+    r.write("AGENTS.md", "one\n");
+    git_in(r.path(), &["add", "-A"]);
+    git_in(r.path(), &["commit", "-qm", "submodule"]);
+    let (code, v) = tracked_json(&r, &["check", "--rule", "B1"]);
+    assert_eq!(code, 1, "{v}");
+    assert_eq!(found(&v), [("vendor/shop/AGENTS.md", "**/AGENTS.md in spec.toml)")], "{v}");
+    let (code, v) = r.json(&["check", "--rule", "B1", "--path", "vendor/shop/vendor/inner/AGENTS.md"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(
+        v["out_of_scope"],
+        serde_json::json!([{"path": "vendor/shop/vendor/inner/AGENTS.md", "gitlink": "vendor/shop/vendor/inner"}])
+    );
 }
 
 #[test]

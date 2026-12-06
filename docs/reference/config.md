@@ -190,7 +190,7 @@ final = ["conformance"]                    # S6: final needs it; S8: it must be 
 | `[cites]` | files outside documents whose citations rule L6 checks |
 | `[write]` | `max_files`: mv, fix, sync and import need `--yes` to write more files than this at once (default 50; 0 = no bound) |
 | `[mcp]` | `redact`: hide secrets in what `spec mcp` returns (on by default) |
-| `[budgets]` | size limits per path glob (rule B1): `paths` (`"AGENTS.md" = { bytes = 12288, lines = 200 }`) and `from = "<file>#<key>"`, a TOML or JSON table that another tool owns; an unreadable source is an error |
+| `[budgets]` | size limits per path glob (rule B1): `paths` (`"AGENTS.md" = { bytes = 12288, lines = 200 }`) and `from = "<file>#<key>"`, a TOML or JSON table that another tool owns; an unreadable source is an error. `own_submodules = true` lets every matching budget judge the repository's own submodules; a gitlink nested in one still needs a budget naming it |
 | `[generated]` | `manifest = "<file>[#<key>]"`: files another tool generates and their sources (rule G2); generated copies are left out of asset and citation checks |
 | `[ratchet]` | `rules` and `audit_kinds` whose warning or item counts per owner may only fall, recorded in `file` (rule W1); `spec check --write-ratchet --yes` lowers the record |
 

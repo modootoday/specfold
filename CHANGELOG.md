@@ -3,6 +3,14 @@
 Release notes for each version are also on
 [GitHub releases](https://github.com/modootoday/specfold/releases).
 
+## Unreleased
+
+### Added
+
+- `[budgets] own_submodules = true`: every matching budget judges the files of the repository's own
+  submodules (its gitlinks and `.gitmodules` entries), so one glob such as `packages/**/AGENTS.md` covers
+  them without a row per submodule. A gitlink nested inside one of them still needs a budget naming it.
+
 ## 0.14.0 - 2026-12-05
 
 ### Changed

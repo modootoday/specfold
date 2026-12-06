@@ -15,6 +15,10 @@ pub struct BudgetsSection {
     /// Limits written here, glob → `{ bytes, lines }`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub paths: BTreeMap<String, BudgetLimit>,
+    /// Whether the repository's own submodules (its gitlinks and `.gitmodules` entries) are
+    /// judged by every matching budget, like its other files. A submodule nested inside one still needs a budget naming it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_submodules: bool,
 }
 
 /// One glob's limits; at least one is set.

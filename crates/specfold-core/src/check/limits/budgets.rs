@@ -43,6 +43,17 @@ pub fn gitlink_of<'a>(links: &'a [String], path: &str) -> Option<&'a str> {
     links.iter().map(String::as_str).filter(|l| crate::paths::is_below(path, l)).max_by_key(|l| l.len())
 }
 
+/// The submodules whose files only a budget naming them judges: every checked-out one, nested
+/// ones included, less the repository's own when `[budgets] own_submodules` is set.
+pub fn guarded_links(cfg: &Config) -> Vec<String> {
+    let all = crate::workspace::projects::submodules_nested(&cfg.spec_home);
+    if !cfg.raw.budgets.own_submodules {
+        return all;
+    }
+    let own = crate::workspace::projects::submodules(&cfg.spec_home);
+    all.into_iter().filter(|l| !own.contains(l)).collect()
+}
+
 /// The budgets that judge `path`: those whose glob matches it, except that inside a submodule
 /// only those naming it explicitly count, as the parent repository does not own its files.
 pub fn applicable(list: &[Budget], links: &[String], path: &str) -> Vec<Budget> {
