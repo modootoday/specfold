@@ -50,16 +50,24 @@ disk, as before 0.8.0. `--staged`, `--changed` and files named on the command li
 | **L8** | local Markdown links, images and `#fragments` lead somewhere (warn) |
 | **L9** | images have alt text (warn) |
 | **L10** | governed paths start with the mount, in a repository a workspace mounts (`[owners] mount`) |
+| **L11** | every cited remote is on disk (warn) |
+| **L12** | the mounting workspace is on disk when targets are left to it (warn) |
 
 A reference or relation written `<name>:<id>` names a document in another repository listed
 under `[remotes.<name>]`. L1 and L3 check it when that directory is on disk, with the same type
 rules as local targets, and skip it when the directory is absent, so a CI job without that
 checkout does not fail. `spec show <name>:<id>` reads it; nothing writes there.
+L11 warns once for each remote that is cited (a body reference, relation, pin or `[cites]`
+citation) while none of its directories is on disk, naming every directory it tried; a remote
+nobody cites stays quiet. Staged and ranged runs warn only when the change adds such a citation.
+To require the remote, raise it: `[check.severity] L11 = "error"`.
 In a repository with `[owners] mount`, a reference or relation target that names nothing here, and
 a superseded document's successor (T1), are looked up in the workspace that mounts it: the
 repository root minus the mount, when it holds a spec.toml, read once with its aliases. A target it
 lacks too is an error; when that workspace is not on disk (a clone checked out on its own), such
-targets are skipped.
+targets are skipped, and L12 warns once with how many and where the workspace was looked for.
+L12 is its own rule so a project can hold it to another level than L11, for example `"off"` in a
+clone that is meant to be checked alone.
 L8 checks plain links offline: a relative path must exist and a `#fragment` must match a
 heading's GitHub slug (a repeat gets `-1`, `-2`) or a `{#anchor}` in the target file. URLs and
 ids are skipped, and so are targets matching `[check] link_ignore` globs.
@@ -74,7 +82,7 @@ A document can pin a remote document by content when it depends on that exact te
 `spec set <id> --pin org:guide:root/setup --write` records `pins: {org:guide:root/setup: sha256:…}`, the
 same body hash as a translation's `source_rev`. L7 warns when the remote body has changed; review
 the change, then pin again. `spec set <id> --unpin org:guide:root/setup --write` removes a pin. A pin of a document that does not exist there is an error, and an
-absent remote directory is skipped.
+absent remote directory is skipped (L11 reports it).
 
 ## Lifecycle
 

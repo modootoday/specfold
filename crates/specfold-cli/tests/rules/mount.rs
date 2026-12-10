@@ -115,6 +115,40 @@ fn a_target_the_mounting_workspace_lacks_is_still_an_error() {
 }
 
 #[test]
+fn l12_targets_left_to_an_absent_workspace_warn_once_naming_where_it_was_looked_for() {
+    let m = in_workspace();
+    std::fs::rename(m.ws.path().join("spec.toml"), m.ws.path().join("spec.toml.off")).unwrap();
+    let (code, v) = m.brand.json(&["check", "--rule", "L12"]);
+    assert_eq!((code, rules_hit(&v)), (0, vec!["L12".to_string()]), "{v}");
+    let f = &v["items"][0];
+    assert_eq!(f["severity"], "warn", "{v}");
+    let msg = f["message"].as_str().unwrap();
+    let ws = std::fs::canonicalize(m.ws.path()).unwrap();
+    assert!(msg.contains("5 references") && msg.contains(ws.to_str().unwrap()), "{msg}");
+}
+
+#[test]
+fn l12_with_the_workspace_on_disk_reports_nothing() {
+    let m = in_workspace();
+    let (code, v) = m.brand.json(&["check", "--rule", "L12"]);
+    assert_eq!((code, rules_hit(&v)), (0, vec![]), "{v}");
+}
+
+#[test]
+fn l12_a_clone_on_its_own_warns_only_when_a_target_was_left_to_the_workspace() {
+    let r = mounted("apps/shop");
+    let doc = r.new_doc("plan", "apps/shop/services/shop", "Workspace form");
+    let (code, v) = r.json(&["check", "--rule", "L12"]);
+    assert_eq!((code, rules_hit(&v)), (0, vec![]), "{v}");
+    assert_eq!(r.json(&["set", &doc, "rel.depends_on+=plan:ws/19990101000000", "--write"]).0, 0);
+    let toml = r.read("spec.toml");
+    r.write("spec.toml", &format!("{toml}[check.severity]\nL12 = \"error\"\n"));
+    let (code, v) = r.json(&["check", "--rule", "L12"]);
+    assert_eq!((code, rules_hit(&v)), (1, vec!["L12".to_string()]), "{v}");
+    assert!(v["items"][0]["message"].as_str().unwrap().contains("apps/shop"), "{v}");
+}
+
+#[test]
 fn without_the_mounting_workspace_on_disk_its_targets_are_skipped() {
     let m = in_workspace();
     m.brand.write(&m.path, &(m.brand.read(&m.path) + "\n[[plan:ws/19990101000000]]\n"));

@@ -34,7 +34,7 @@ that is neither the mount nor inside it and prints the rewritten entry; L5, P1, 
 `spec context` read `<dir>/<path>` as `<path>` from this repository's root. Entries in other
 projects (`<remote>:<path>`) are left alone. L1, L3 and T1 look a target that is not found here
 up in that workspace (this repository's root minus `<dir>`, when it holds a spec.toml), and skip
-it when the workspace is not on disk.
+it when the workspace is not on disk; L12 then warns once that such targets went unchecked.
 
 ```toml
 [owners]
@@ -254,7 +254,7 @@ languages = ["ko", "ja"]
 
 [remotes.org]
 path = "../shared-decisions"   # [[org:adr:root/20261030000000]] names a document there
-paths = ["vendor/shared"]      # also tried, in order, when path is not on disk
+paths = ["vendor/shared"]      # also tried, in order, when path is not on disk (L11 warns when none is)
 
 [files]
 inline_max_bytes = 1048576     # larger attachments go to the store

@@ -8,7 +8,7 @@ pub(super) fn ids(ctx: &Ctx, list: &[usize]) -> Vec<String> {
 }
 
 /// A `<remote>:<id>` reference: `None` when it is not one, `Some(None)` when it resolves (or
-/// the remote's directory is absent, which is not reported), `Some(Some(problem))` otherwise.
+/// the remote's directory is absent, which L11 reports), `Some(Some(problem))` otherwise.
 /// With a relation, the target's type is checked as for local targets.
 pub(super) fn remote_problem(ctx: &Ctx, text: &str, rel: Option<(&str, &str)>) -> Option<Option<String>> {
     use crate::workspace::remotes::Remote;
@@ -24,7 +24,7 @@ pub(super) fn remote_problem(ctx: &Ctx, text: &str, rel: Option<(&str, &str)>) -
 
 /// A target missing here, looked up in the workspace that mounts this repository: `None` when
 /// there is no mount or the workspace lacks it too (reported as missing), `Some(None)` when it
-/// resolves or the workspace is not on disk, `Some(Some(problem))` otherwise.
+/// resolves or the workspace is not on disk (L12 reports that), `Some(Some(problem))` otherwise.
 pub(super) fn parent_problem(ctx: &Ctx, text: &str, rel: Option<(&str, &str)>) -> Option<Option<String>> {
     use crate::workspace::remotes::{PARENT, Remote};
     match crate::workspace::remotes::resolve_in_parent(&ctx.corpus.cfg, text) {

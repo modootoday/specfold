@@ -14,7 +14,7 @@ impl Rule for PinsHold {
         &RuleInfo {
             id: "L7",
             title: "pinned remote documents are unchanged",
-            explain: "`pins` maps a remote document (`<remote>:<id>`, see [remotes]) to the body revision it was read at, `sha256:<12 hex>`, the same hash as a translation's source_rev. When the remote directory is present and the body has changed, L7 warns: read the change, update this document if it depends on it, then record the new revision with `spec set <id> --pin <remote>:<id> --write`. A pin that names no document there is an error; a key that is not a remote reference, or a value that is not sha256:<12 hex>, is a warning. An absent remote directory is skipped.",
+            explain: "`pins` maps a remote document (`<remote>:<id>`, see [remotes]) to the body revision it was read at, `sha256:<12 hex>`, the same hash as a translation's source_rev. When the remote directory is present and the body has changed, L7 warns: read the change, update this document if it depends on it, then record the new revision with `spec set <id> --pin <remote>:<id> --write`. A pin that names no document there is an error; a key that is not a remote reference, or a value that is not sha256:<12 hex>, is a warning. An absent remote directory is skipped here and reported once by L11.",
             on_commit: false,
         }
     }
