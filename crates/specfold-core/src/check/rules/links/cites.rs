@@ -84,13 +84,9 @@ pub(crate) struct CitesScan {
     extracts: Vec<cites_scan::Extract>,
 }
 
-/// The run's `[cites]` scan, or `None` when `[cites]` names no paths. The walk, the git reads
-/// and the cache write happen once per run, whichever rule asks first.
-fn scan<'c>(ctx: &'c Ctx) -> Option<&'c CitesScan> {
-    ctx.cites.get_or_init(|| scan_now(ctx)).as_ref()
-}
-
-fn scan_now(ctx: &Ctx) -> Option<CitesScan> {
+/// The run's `[cites]` scan, or `None` when `[cites]` names no paths. The runner makes it once,
+/// before the rules run, so the walk, the git reads and the cache write happen once per run.
+pub(crate) fn scan_cites(ctx: &Ctx) -> Option<CitesScan> {
     let cfg = &ctx.corpus.cfg.raw.cites;
     if cfg.paths.is_empty() {
         return None;
@@ -121,7 +117,7 @@ fn scan_now(ctx: &Ctx) -> Option<CitesScan> {
 
 /// The `[[…]]` references in `[cites]` files as L6 reads them: file, line and target.
 pub(super) fn wiki_refs(ctx: &Ctx) -> Vec<(String, usize, String)> {
-    let Some(s) = scan(ctx) else { return vec![] };
+    let Some(s) = ctx.cites.as_ref() else { return vec![] };
     let mut out = vec![];
     for ((path, _), ex) in s.list.iter().zip(&s.extracts) {
         out.extend(ex.wiki.iter().map(|(no, _, target)| (path.clone(), *no, target.clone())));
@@ -195,7 +191,7 @@ impl Rule for CitesOutside {
     }
 
     fn run(&self, ctx: &Ctx, out: &mut Vec<Finding>) {
-        let Some(s) = scan(ctx) else { return };
+        let Some(s) = ctx.cites.as_ref() else { return };
         let known = |t: &str| ctx.graph.by_path.contains_key(t) || ctx.graph.by_alias.contains_key(t);
         let start = std::time::Instant::now();
         let mut memo = Memo::new();

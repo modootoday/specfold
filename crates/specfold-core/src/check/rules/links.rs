@@ -21,7 +21,7 @@ mod targets;
 
 pub use anchors::AnchorsUnique;
 pub use cites::CitesOutside;
-pub(crate) use cites::CitesScan;
+pub(crate) use cites::{CitesScan, scan_cites};
 pub use governs::GovernsExists;
 pub use md_links::{ImageAlt, LocalLinks};
 pub use mount_present::MountPresent;

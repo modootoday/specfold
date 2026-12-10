@@ -2,7 +2,7 @@
 
 use super::context::{Ctx, Options};
 use super::finding::Finding;
-use super::rules::catalog;
+use super::rules::{catalog, scan_cites};
 use super::scope::{Range, Scope};
 use crate::corpus::Corpus;
 use crate::corpus::graph::Graph;
@@ -46,7 +46,7 @@ pub fn run(c: &Corpus, g: &Graph, range: Range, opts: &Options, sel: &Selection)
     let t = std::time::Instant::now();
     let scope = Scope::build(c, g, range)?;
     let t = crate::trace::phase("scope", t);
-    let ctx = Ctx { corpus: c, graph: g, scope: &scope, opts, cites: Default::default() };
+    let mut ctx = Ctx { corpus: c, graph: g, scope: &scope, opts, cites: None };
     let staged = matches!(scope.range, Range::Staged);
     let rules: Vec<_> = catalog()
         .into_iter()
@@ -57,6 +57,12 @@ pub fn run(c: &Corpus, g: &Graph, range: Range, opts: &Options, sel: &Selection)
                 && (!staged || r.info().on_commit)
         })
         .collect();
+    // Built here, before the rules run in parallel: the scan is itself parallel, and a lazy cell
+    // initialised inside a rayon job can deadlock when the waiting worker picks up the other rule.
+    let selected = |id: &str| rules.iter().any(|r| r.info().id == id);
+    if selected("L6") || (selected("L11") && !c.cfg.raw.remotes.is_empty()) {
+        ctx.cites = scan_cites(&ctx);
+    }
     let mut findings: Vec<Finding> = rules
         .par_iter()
         .flat_map(|r| {

@@ -549,6 +549,18 @@ fn l6_and_l11_share_one_cites_scan_per_run() {
 }
 
 #[test]
+fn a_run_selecting_neither_l6_nor_l11_does_not_scan_cites() {
+    let (_shared, app, _, _me, _p) = with_absent_remote();
+    app.write("README.md", "See [[ci:guide:a/b]].\n");
+    let o = app.spec().args(["check", "--rule", "L1", "--rule", "L3"]).env("SPECFOLD_TRACE", "1").output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(err.contains("specfold:") && !err.contains("L6 list"), "{err}");
+    let o = app.spec().args(["check", "--skip", "L6", "--skip", "L11"]).env("SPECFOLD_TRACE", "1").output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(!err.contains("L6 list"), "{err}");
+}
+
+#[test]
 fn e1_a_clone_no_public_path_names_refuses_paths_missing_from_the_spec_root() {
     let (private, outside, clone) = spec_root_and_public_clone("\"libs/open\", \"packages/cli\"");
     let roots = outside.path().join("roots.toml");
