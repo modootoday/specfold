@@ -1,5 +1,6 @@
 //! Everything a rule needs: the corpus, its graph, the scope of the run and the options.
 
+use super::rules::CitesScan;
 use super::scope::Scope;
 use crate::corpus::Corpus;
 use crate::corpus::graph::Graph;
@@ -25,6 +26,8 @@ pub struct Ctx<'a> {
     pub graph: &'a Graph,
     pub scope: &'a Scope,
     pub opts: &'a Options,
+    /// The [cites] scan, made once by the runner before the rules run, when L6 or L11 will read it.
+    pub(crate) cites: Option<CitesScan>,
 }
 
 impl Ctx<'_> {

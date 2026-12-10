@@ -2,6 +2,7 @@
 //! files) still resolve. Old paths keep spreading through text agents read, so a moved or
 //! retired target is reported where it is cited, not only inside documents.
 
+use super::added::added_lines;
 use super::cites_scan::{self, Patterns, Source};
 use crate::check::context::Ctx;
 use crate::check::finding::Finding;
@@ -10,7 +11,6 @@ use crate::check::scope::Range;
 use crate::corpus::graph::Resolution;
 use crate::corpus::trace;
 use crate::workspace::owners::{PathMatch, matcher};
-use crate::workspace::vcs;
 use regex::Regex;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::OnceLock;
@@ -53,31 +53,76 @@ impl Files {
 }
 
 /// The files to read and, for staged or ranged runs, the lines each change added.
-fn targets(ctx: &Ctx, files: &Files) -> Vec<(String, Option<BTreeSet<usize>>)> {
+fn targets(ctx: &Ctx, files: &Files) -> Listed {
     let root = &ctx.corpus.cfg.spec_home;
-    let added = match &ctx.scope.range {
+    match &ctx.scope.range {
         Range::All => {
             let walk = crate::workspace::walk(&ctx.corpus.cfg, root).build().flatten();
-            return walk
-                .filter(|e| e.file_type().is_some_and(|t| t.is_file()))
+            walk.filter(|e| e.file_type().is_some_and(|t| t.is_file()))
                 .filter_map(|e| crate::paths::rel_of(root, e.path()))
                 .filter(|p| files.wants(ctx, p))
                 .map(|p| (p, None))
-                .collect();
+                .collect()
         }
-        Range::Staged => vcs::added_lines(root, None),
-        Range::Changed(base) => vcs::added_lines(root, Some(base)),
-        Range::Commit(sha) => vcs::added_lines(root, Some(&vcs::commit_diff(root, sha))),
-        Range::Paths(named) => {
-            return named.iter().filter(|p| files.wants(ctx, p)).map(|p| (p.clone(), None)).collect();
-        }
+        Range::Paths(named) => named.iter().filter(|p| files.wants(ctx, p)).map(|p| (p.clone(), None)).collect(),
+        _ => added_lines(ctx)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(p, _)| files.wants(ctx, p))
+            .map(|(p, lines)| (p, Some(lines)))
+            .collect(),
+    }
+}
+
+/// Files to read, each with the lines a ranged run reads (`None`: every line).
+type Listed = Vec<(String, Option<BTreeSet<usize>>)>;
+
+/// The files `[cites]` names for a run and what each holds, made once per run and shared by L6
+/// and L11.
+pub(crate) struct CitesScan {
+    list: Listed,
+    extracts: Vec<cites_scan::Extract>,
+}
+
+/// The run's `[cites]` scan, or `None` when `[cites]` names no paths. The runner makes it once,
+/// before the rules run, so the walk, the git reads and the cache write happen once per run.
+pub(crate) fn scan_cites(ctx: &Ctx) -> Option<CitesScan> {
+    let cfg = &ctx.corpus.cfg.raw.cites;
+    if cfg.paths.is_empty() {
+        return None;
+    }
+    let files = Files {
+        include: cfg.paths.iter().filter_map(|p| matcher(p)).collect(),
+        exclude: cfg.exclude.iter().filter_map(|p| matcher(p)).collect(),
+        generated: crate::check::limits::generated::load(&ctx.corpus.cfg).unwrap_or_default(),
     };
-    let added: HashMap<String, Vec<usize>> = added.unwrap_or_default();
-    added
-        .into_iter()
-        .filter(|(p, _)| files.wants(ctx, p))
-        .map(|(p, lines)| (p, Some(lines.into_iter().collect())))
-        .collect()
+    let history: Vec<Regex> = cfg.history.iter().filter_map(|r| Regex::new(r).ok()).collect();
+    let spec_paths = ctx.corpus.cfg.path_cite_re();
+    let start = std::time::Instant::now();
+    let list = targets(ctx, &files);
+    if trace::enabled() {
+        eprintln!("specfold:   L6 list      {:>7.1} ms, {} files", ms(start), list.len());
+    }
+    let pats = Patterns { spec_paths: &spec_paths, token: path_token_re(), history: &history };
+    let known = |t: &str| ctx.graph.by_path.contains_key(t) || ctx.graph.by_alias.contains_key(t);
+    let names: HashSet<u64> =
+        ctx.graph.by_path.keys().chain(ctx.graph.by_alias.keys()).map(|k| cites_scan::token_hash(k)).collect();
+    let src = match ctx.scope.range {
+        Range::Staged => Source::Staged(&ctx.scope.in_submodules),
+        _ => Source::Disk,
+    };
+    let extracts = cites_scan::run(&ctx.corpus.cfg, &list, src, &pats, &known, &names);
+    Some(CitesScan { list, extracts })
+}
+
+/// The `[[…]]` references in `[cites]` files as L6 reads them: file, line and target.
+pub(super) fn wiki_refs(ctx: &Ctx) -> Vec<(String, usize, String)> {
+    let Some(s) = ctx.cites.as_ref() else { return vec![] };
+    let mut out = vec![];
+    for ((path, _), ex) in s.list.iter().zip(&s.extracts) {
+        out.extend(ex.wiki.iter().map(|(no, _, target)| (path.clone(), *no, target.clone())));
+    }
+    out
 }
 
 /// Remote lookups already made in this run: each touches the filesystem, and a target is often
@@ -140,40 +185,17 @@ impl Rule for CitesOutside {
         &RuleInfo {
             id: "L6",
             title: "citations outside documents still resolve",
-            explain: "Files listed in [cites] paths (code, READMEs, agent instructions) are read for [[id]] references, paths into spec directories and old paths from the alias table; a bash test such as `[[ -f x ]]` or `[[ $a == b ]]` is not a reference. A reference that names nothing is an error, and so is `[[<remote>:<id>]]` that names nothing in a configured remote whose directory is present (an absent remote directory is skipped); an old name or a path is reported with the id to write; a citation of a superseded, archived or rejected document is reported. Staged and ranged runs read only the lines the change adds, and lines matching [cites] history are left alone. Files inside a nested project ([owners] nested) are its own to check.",
+            explain: "Files listed in [cites] paths (code, READMEs, agent instructions) are read for [[id]] references, paths into spec directories and old paths from the alias table; a bash test such as `[[ -f x ]]` or `[[ $a == b ]]` is not a reference. A reference that names nothing is an error, and so is `[[<remote>:<id>]]` that names nothing in a configured remote whose directory is present (an absent remote directory is skipped here and reported once by L11); an old name or a path is reported with the id to write; a citation of a superseded, archived or rejected document is reported. Staged and ranged runs read only the lines the change adds, and lines matching [cites] history are left alone. Files inside a nested project ([owners] nested) are its own to check.",
             on_commit: true,
         }
     }
 
     fn run(&self, ctx: &Ctx, out: &mut Vec<Finding>) {
-        let cfg = &ctx.corpus.cfg.raw.cites;
-        if cfg.paths.is_empty() {
-            return;
-        }
-        let files = Files {
-            include: cfg.paths.iter().filter_map(|p| matcher(p)).collect(),
-            exclude: cfg.exclude.iter().filter_map(|p| matcher(p)).collect(),
-            generated: crate::check::limits::generated::load(&ctx.corpus.cfg).unwrap_or_default(),
-        };
-        let history: Vec<Regex> = cfg.history.iter().filter_map(|r| Regex::new(r).ok()).collect();
-        let spec_paths = ctx.corpus.cfg.path_cite_re();
-        let start = std::time::Instant::now();
-        let list = targets(ctx, &files);
-        if trace::enabled() {
-            eprintln!("specfold:   L6 list      {:>7.1} ms, {} files", ms(start), list.len());
-        }
-        let pats = Patterns { spec_paths: &spec_paths, token: path_token_re(), history: &history };
+        let Some(s) = ctx.cites.as_ref() else { return };
         let known = |t: &str| ctx.graph.by_path.contains_key(t) || ctx.graph.by_alias.contains_key(t);
-        let names: HashSet<u64> =
-            ctx.graph.by_path.keys().chain(ctx.graph.by_alias.keys()).map(|k| cites_scan::token_hash(k)).collect();
-        let src = match ctx.scope.range {
-            Range::Staged => Source::Staged(&ctx.scope.in_submodules),
-            _ => Source::Disk,
-        };
-        let extracts = cites_scan::run(&ctx.corpus.cfg, &list, src, &pats, &known, &names);
         let start = std::time::Instant::now();
         let mut memo = Memo::new();
-        for ((path, _), ex) in list.iter().zip(extracts) {
+        for ((path, _), ex) in s.list.iter().zip(&s.extracts) {
             for (no, written, target) in &ex.wiki {
                 out.extend(judge(ctx, &mut memo, (path, *no), written, target, false));
             }

@@ -345,6 +345,221 @@ fn e1_a_path_typed_in_a_mapped_public_clone_is_read_below_its_public_path() {
     assert_eq!(names.len(), 2, "previews write nothing in the clone: {names:?}");
 }
 
+/// A repository with a present remote `org`, an absent remote `ci` tried at two directories, and
+/// one document here, returned as its id and path after the remote document's id.
+fn with_absent_remote() -> (common::Repo, common::Repo, String, String, String) {
+    let (shared, app, doc) = linked();
+    let toml = app.read("spec.toml").replace(
+        "[remotes.ci]\npath = \"/nonexistent/shared\"\n",
+        "[remotes.ci]\npath = \"/nonexistent/shared\"\npaths = [\"vendor/shared\"]\n",
+    );
+    app.write("spec.toml", &toml);
+    let me = app.new_doc("guide", "services/shop", "Uses the shared setup");
+    let p = app.json(&["resolve", &me]).1["path"].as_str().unwrap().to_string();
+    (shared, app, doc, me, p)
+}
+
+fn l11(app: &common::Repo, extra: &[&str]) -> (i32, Vec<serde_json::Value>) {
+    let mut args = vec!["check", "--rule", "L11"];
+    args.extend_from_slice(extra);
+    let (code, v) = app.json(&args);
+    (code, v["items"].as_array().unwrap().clone())
+}
+
+#[test]
+fn l11_a_cited_absent_remote_warns_once_naming_every_directory_tried() {
+    let (_shared, app, _, _me, p) = with_absent_remote();
+    app.write(&p, &(app.read(&p) + "\nSee [[ci:guide:a/b]] and [[ci:adr:x/y]].\n"));
+    let (code, items) = l11(&app, &[]);
+    assert_eq!(code, 0, "{items:?}");
+    assert_eq!(items.len(), 1, "one finding per remote: {items:?}");
+    let f = &items[0];
+    assert_eq!((f["rule"].as_str(), f["severity"].as_str()), (Some("L11"), Some("warn")), "{f}");
+    let m = f["message"].as_str().unwrap();
+    assert!(m.contains("remote ci") && m.contains("2 citations"), "{m}");
+    assert!(m.contains("/nonexistent/shared") && m.contains("vendor/shared"), "{m}");
+    assert_eq!(f["path"].as_str(), Some(p.as_str()), "{f}");
+}
+
+#[test]
+fn l11_an_uncited_absent_remote_is_silent() {
+    let (_shared, app, _, _me, p) = with_absent_remote();
+    app.write(&p, &(app.read(&p) + "\nNo remote here.\n"));
+    let (code, items) = l11(&app, &[]);
+    assert_eq!((code, items.len()), (0, 0), "{items:?}");
+}
+
+#[test]
+fn l11_a_cited_present_remote_is_silent() {
+    let (_shared, app, doc, me, p) = with_absent_remote();
+    app.write(&p, &(app.read(&p) + &format!("\nSee [[org:{doc}]].\n")));
+    assert_eq!(app.json(&["set", &me, "--pin", &format!("org:{doc}"), "--write"]).0, 0);
+    let (code, items) = l11(&app, &[]);
+    assert_eq!((code, items.len()), (0, 0), "{items:?}");
+}
+
+#[test]
+fn l11_severity_error_fails_the_check() {
+    let (_shared, app, _, _me, p) = with_absent_remote();
+    app.write(&p, &(app.read(&p) + "\nSee [[ci:guide:a/b]].\n"));
+    app.write("spec.toml", &format!("{}[check.severity]\nL11 = \"error\"\n", app.read("spec.toml")));
+    let (code, v) = app.json(&["check", "--rule", "L11"]);
+    assert_eq!((code, v["errors"].as_u64()), (1, Some(1)), "{v}");
+}
+
+#[test]
+fn l11_relations_pins_and_outside_cites_each_count_as_citations() {
+    let (_shared, app, _, me, p) = with_absent_remote();
+    assert_eq!(app.json(&["set", &me, "rel.depends_on+=ci:guide:a/b", "--write"]).0, 0);
+    assert_eq!(l11(&app, &[]).1.len(), 1, "a relation");
+    assert_eq!(app.json(&["set", &me, "rel.depends_on-=ci:guide:a/b", "--write"]).0, 0);
+    assert_eq!(l11(&app, &[]).1.len(), 0);
+    let text = app.read(&p).replacen("\nstatus:", "\npins:\n  ci:guide:a/b: sha256:0123456789ab\nstatus:", 1);
+    app.write(&p, &text);
+    assert_eq!(l11(&app, &[]).1.len(), 1, "a pin: {}", app.read(&p));
+    app.write(&p, &text.replacen("pins:\n  ci:guide:a/b: sha256:0123456789ab\n", "", 1));
+    assert_eq!(l11(&app, &[]).1.len(), 0);
+    app.write("README.md", "See [[ci:guide:a/b]].\n");
+    let (_, items) = l11(&app, &[]);
+    assert_eq!(items.len(), 1, "a cite outside documents: {items:?}");
+    assert_eq!(items[0]["path"], "README.md", "{items:?}");
+}
+
+#[test]
+fn l11_staged_runs_report_only_a_change_that_adds_a_citation() {
+    let (_shared, app, _, _me, p) = with_absent_remote();
+    app.write(&p, &(app.read(&p) + "\nSee [[ci:guide:a/b]].\n"));
+    app.commit("cite an absent remote");
+    app.write(&p, &(app.read(&p) + "\nAn unrelated line.\n"));
+    app.git(&["add", &p]);
+    let (code, items) = l11(&app, &["--staged"]);
+    assert_eq!((code, items.len()), (0, 0), "an old citation is not the change's: {items:?}");
+    app.write(&p, &(app.read(&p) + "\nAnd [[ci:adr:x/y]].\n"));
+    app.git(&["add", &p]);
+    let (_, items) = l11(&app, &["--staged"]);
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert!(items[0]["message"].as_str().unwrap().contains("1 citation "), "{items:?}");
+}
+
+#[test]
+fn l11_a_remote_directory_with_an_unreadable_spec_toml_is_reported_as_such() {
+    let (_shared, app, _, _me, p) = with_absent_remote();
+    app.write("vendor/shared/spec.toml", "this is = not [toml\n");
+    app.write(&p, &(app.read(&p) + "\nSee [[ci:guide:a/b]].\n"));
+    let (code, items) = l11(&app, &[]);
+    assert_eq!((code, items.len()), (0, 1), "{items:?}");
+    let m = items[0]["message"].as_str().unwrap();
+    assert!(m.contains("vendor/shared is on disk but its spec.toml cannot be read"), "{m}");
+    assert!(!m.contains("none of its directories"), "{m}");
+}
+
+#[test]
+fn l11_a_target_under_an_unknown_relation_is_not_counted() {
+    let (_shared, app, _, _me, p) = with_absent_remote();
+    let text = app.read(&p).replacen("  governs:", "  inspired_by: [ci:guide:a/b]\n  governs:", 1);
+    app.write(&p, &text);
+    let (code, items) = l11(&app, &[]);
+    assert_eq!((code, items.len()), (0, 0), "{items:?}");
+}
+
+#[test]
+fn l11_staged_body_prose_naming_an_old_relation_target_adds_no_citation() {
+    let (_shared, app, _, me, p) = with_absent_remote();
+    assert_eq!(app.json(&["set", &me, "rel.depends_on+=ci:guide:a/b", "--write"]).0, 0);
+    app.commit("relate to an absent remote");
+    app.write(&p, &(app.read(&p) + "\nThe old ci:guide:a/b note still applies.\n"));
+    app.git(&["add", &p]);
+    let (code, items) = l11(&app, &["--staged"]);
+    assert_eq!((code, items.len()), (0, 0), "prose is not a frontmatter line: {items:?}");
+    app.write(&p, &(app.read(&p) + "\nSee [[ci:guide:a/b]].\n"));
+    app.git(&["add", &p]);
+    let (_, items) = l11(&app, &["--staged"]);
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert!(items[0]["message"].as_str().unwrap().contains("1 citation "), "counted once: {items:?}");
+}
+
+#[test]
+fn l11_staged_a_longer_id_on_an_added_line_does_not_count_its_prefix() {
+    let (_shared, app, _, me, p) = with_absent_remote();
+    assert_eq!(app.json(&["set", &me, "rel.depends_on+=ci:guide:a/b", "--write"]).0, 0);
+    app.commit("relate to an absent remote");
+    let text = app.read(&p).replacen("  governs:", "  evidence: [ci:guide:a/b0]\n  governs:", 1);
+    app.write(&p, &text);
+    app.git(&["add", &p]);
+    let (_, items) = l11(&app, &["--staged"]);
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert!(items[0]["message"].as_str().unwrap().contains("1 citation "), "only a/b0: {items:?}");
+}
+
+#[test]
+fn l11_staged_a_new_pin_does_not_count_the_relation_to_the_same_target() {
+    let (_shared, app, _, me, p) = with_absent_remote();
+    assert_eq!(app.json(&["set", &me, "rel.depends_on+=ci:guide:a/b", "--write"]).0, 0);
+    app.commit("relate to an absent remote");
+    app.write(&p, &app.read(&p).replacen("\nstatus:", "\npins:\n  ci:guide:a/b: sha256:0123456789ab\nstatus:", 1));
+    app.git(&["add", &p]);
+    let (_, items) = l11(&app, &["--staged"]);
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert!(items[0]["message"].as_str().unwrap().contains("1 citation "), "only the pin: {items:?}");
+}
+
+#[test]
+fn l11_staged_reads_the_frontmatter_of_a_file_saved_with_a_byte_order_mark() {
+    let (_shared, app, _, _me, p) = with_absent_remote();
+    app.write(&p, &format!("\u{feff}{}", app.read(&p)));
+    app.commit("save with a byte order mark");
+    app.write(&p, &app.read(&p).replacen("  governs:", "  depends_on: [ci:guide:a/b]\n  governs:", 1));
+    app.git(&["add", &p]);
+    let (_, items) = l11(&app, &["--staged"]);
+    assert_eq!(items.len(), 1, "{items:?}");
+}
+
+#[test]
+fn l11_loads_no_remote_when_none_is_cited() {
+    let (_shared, app, doc, _me, p) = with_absent_remote();
+    let trace = |app: &common::Repo| {
+        let o = app.spec().args(["check", "--rule", "L11"]).env("SPECFOLD_TRACE", "1").output().unwrap();
+        String::from_utf8_lossy(&o.stderr).into_owned()
+    };
+    let t = trace(&app);
+    assert!(!t.contains("remote org"), "{t}");
+    app.write(&p, &(app.read(&p) + &format!("\nSee [[org:{doc}]].\n")));
+    let t = trace(&app);
+    assert!(t.contains("remote org"), "a cited remote is loaded: {t}");
+}
+
+#[test]
+fn l6_and_l11_share_one_cites_scan_per_run() {
+    let (_shared, app, _, _me, _p) = with_absent_remote();
+    app.write("README.md", "See [[ci:guide:a/b]].\n");
+    let scans = |app: &common::Repo, extra: &[&str]| {
+        let mut args = vec!["check", "--rule", "L6", "--rule", "L11"];
+        args.extend_from_slice(extra);
+        let o = app.spec().args(&args).env("SPECFOLD_TRACE", "1").output().unwrap();
+        let err = String::from_utf8_lossy(&o.stderr).into_owned();
+        (err.matches("L6 list").count(), err)
+    };
+    let (n, err) = scans(&app, &[]);
+    assert_eq!(n, 1, "{err}");
+    app.commit("cite outside documents");
+    app.write("README.md", "See [[ci:guide:a/b]] and [[ci:adr:x/y]].\n");
+    app.git(&["add", "README.md"]);
+    let (n, err) = scans(&app, &["--staged"]);
+    assert_eq!(n, 1, "{err}");
+}
+
+#[test]
+fn a_run_selecting_neither_l6_nor_l11_does_not_scan_cites() {
+    let (_shared, app, _, _me, _p) = with_absent_remote();
+    app.write("README.md", "See [[ci:guide:a/b]].\n");
+    let o = app.spec().args(["check", "--rule", "L1", "--rule", "L3"]).env("SPECFOLD_TRACE", "1").output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(err.contains("specfold:") && !err.contains("L6 list"), "{err}");
+    let o = app.spec().args(["check", "--skip", "L6", "--skip", "L11"]).env("SPECFOLD_TRACE", "1").output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(!err.contains("L6 list"), "{err}");
+}
+
 #[test]
 fn e1_a_clone_no_public_path_names_refuses_paths_missing_from_the_spec_root() {
     let (private, outside, clone) = spec_root_and_public_clone("\"libs/open\", \"packages/cli\"");

@@ -3,6 +3,20 @@
 Release notes for each version are also on
 [GitHub releases](https://github.com/modootoday/specfold/releases).
 
+## Unreleased
+
+### Added
+
+- L11 warns once for each `[remotes]` entry that is cited (a body reference, relation, pin or `[cites]`
+  citation) while none of its directories is on disk, or its directory holds a spec.toml that cannot be read.
+  L1, L3, L6 and L7 skip such citations, so a repository cloned on its own used to pass without them being
+  read; the finding names the remote, the number of citations and every directory tried, or the directory
+  whose spec.toml failed. A remote nobody cites stays quiet, and staged and ranged runs warn only
+  when the change adds a citation. Raise it with `[check.severity] L11 = "error"` to require the checkout.
+- L12 does the same for `[owners] mount`: when targets that name nothing here are left to a mounting workspace
+  that is not on disk, it warns once with their count and the directory looked in. It is a separate rule so a
+  clone meant to be checked alone can turn it off while keeping L11.
+
 ## 0.15.0 - 2026-12-06
 
 ### Added

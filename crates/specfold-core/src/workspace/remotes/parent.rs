@@ -1,6 +1,7 @@
 //! The workspace that mounts this repository (`[owners] mount`). It sits at the repository root
 //! minus the mount path and is read once, only when a target is not found here. A clone checked
-//! out on its own has no such workspace, and its targets there are skipped, not reported.
+//! out on its own has no such workspace: its targets there are skipped by L1 and L3, and L12
+//! reports that once.
 
 use super::load::load_dir;
 use super::types::{Loaded, Remote};
