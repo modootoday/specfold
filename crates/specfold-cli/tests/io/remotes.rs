@@ -442,6 +442,56 @@ fn l11_staged_runs_report_only_a_change_that_adds_a_citation() {
 }
 
 #[test]
+fn l11_a_remote_directory_with_an_unreadable_spec_toml_is_reported_as_such() {
+    let (_shared, app, _, _me, p) = with_absent_remote();
+    app.write("vendor/shared/spec.toml", "this is = not [toml\n");
+    app.write(&p, &(app.read(&p) + "\nSee [[ci:guide:a/b]].\n"));
+    let (code, items) = l11(&app, &[]);
+    assert_eq!((code, items.len()), (0, 1), "{items:?}");
+    let m = items[0]["message"].as_str().unwrap();
+    assert!(m.contains("vendor/shared is on disk but its spec.toml cannot be read"), "{m}");
+    assert!(!m.contains("none of its directories"), "{m}");
+}
+
+#[test]
+fn l11_a_target_under_an_unknown_relation_is_not_counted() {
+    let (_shared, app, _, _me, p) = with_absent_remote();
+    let text = app.read(&p).replacen("  governs:", "  inspired_by: [ci:guide:a/b]\n  governs:", 1);
+    app.write(&p, &text);
+    let (code, items) = l11(&app, &[]);
+    assert_eq!((code, items.len()), (0, 0), "{items:?}");
+}
+
+#[test]
+fn l11_staged_body_prose_naming_an_old_relation_target_adds_no_citation() {
+    let (_shared, app, _, me, p) = with_absent_remote();
+    assert_eq!(app.json(&["set", &me, "rel.depends_on+=ci:guide:a/b", "--write"]).0, 0);
+    app.commit("relate to an absent remote");
+    app.write(&p, &(app.read(&p) + "\nThe old ci:guide:a/b note still applies.\n"));
+    app.git(&["add", &p]);
+    let (code, items) = l11(&app, &["--staged"]);
+    assert_eq!((code, items.len()), (0, 0), "prose is not a frontmatter line: {items:?}");
+    app.write(&p, &(app.read(&p) + "\nSee [[ci:guide:a/b]].\n"));
+    app.git(&["add", &p]);
+    let (_, items) = l11(&app, &["--staged"]);
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert!(items[0]["message"].as_str().unwrap().contains("1 citation "), "counted once: {items:?}");
+}
+
+#[test]
+fn l11_staged_a_longer_id_on_an_added_line_does_not_count_its_prefix() {
+    let (_shared, app, _, me, p) = with_absent_remote();
+    assert_eq!(app.json(&["set", &me, "rel.depends_on+=ci:guide:a/b", "--write"]).0, 0);
+    app.commit("relate to an absent remote");
+    let text = app.read(&p).replacen("  governs:", "  evidence: [ci:guide:a/b0]\n  governs:", 1);
+    app.write(&p, &text);
+    app.git(&["add", &p]);
+    let (_, items) = l11(&app, &["--staged"]);
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert!(items[0]["message"].as_str().unwrap().contains("1 citation "), "only a/b0: {items:?}");
+}
+
+#[test]
 fn e1_a_clone_no_public_path_names_refuses_paths_missing_from_the_spec_root() {
     let (private, outside, clone) = spec_root_and_public_clone("\"libs/open\", \"packages/cli\"");
     let roots = outside.path().join("roots.toml");

@@ -128,6 +128,17 @@ fn l12_targets_left_to_an_absent_workspace_warn_once_naming_where_it_was_looked_
 }
 
 #[test]
+fn l12_counts_a_relation_whose_anchor_is_missing_here_as_l3_hands_it_over() {
+    let m = in_workspace();
+    let target = format!("rel.depends_on+={}#no-such-section", m.doc);
+    assert_eq!(m.brand.json(&["set", &m.doc, &target, "--write"]).0, 0);
+    std::fs::rename(m.ws.path().join("spec.toml"), m.ws.path().join("spec.toml.off")).unwrap();
+    let (_, v) = m.brand.json(&["check", "--rule", "L12"]);
+    let msg = v["items"][0]["message"].as_str().unwrap_or_default().to_string();
+    assert!(msg.contains("6 references"), "{v}");
+}
+
+#[test]
 fn l12_with_the_workspace_on_disk_reports_nothing() {
     let m = in_workspace();
     let (code, v) = m.brand.json(&["check", "--rule", "L12"]);

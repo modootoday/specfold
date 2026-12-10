@@ -58,8 +58,9 @@ under `[remotes.<name>]`. L1 and L3 check it when that directory is on disk, wit
 rules as local targets, and skip it when the directory is absent, so a CI job without that
 checkout does not fail. `spec show <name>:<id>` reads it; nothing writes there.
 L11 warns once for each remote that is cited (a body reference, relation, pin or `[cites]`
-citation) while none of its directories is on disk, naming every directory it tried; a remote
-nobody cites stays quiet. Staged and ranged runs warn only when the change adds such a citation.
+citation) while none of its directories is on disk, naming every directory it tried, or while its
+directory is there but its spec.toml cannot be read, naming that directory; a remote nobody cites
+stays quiet. Staged and ranged runs warn only when the change adds such a citation.
 To require the remote, raise it: `[check.severity] L11 = "error"`.
 In a repository with `[owners] mount`, a reference or relation target that names nothing here, and
 a superseded document's successor (T1), are looked up in the workspace that mounts it: the

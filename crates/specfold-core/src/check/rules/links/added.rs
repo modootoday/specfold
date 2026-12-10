@@ -19,9 +19,9 @@ pub(super) fn added_lines(ctx: &Ctx) -> Option<HashMap<String, BTreeSet<usize>>>
     Some(added.unwrap_or_default().into_iter().map(|(p, lines)| (p, lines.into_iter().collect())).collect())
 }
 
-/// Where document file `path` names `target` in its frontmatter or body: the first line holding
-/// it, and in a ranged run the first such line the change adds; `None` when no line qualifies.
-pub(super) fn line_naming(
+/// Where the frontmatter of document file `path` names `target` as a whole token: the first such
+/// line, and in a ranged run the first such line the change adds; `None` when no line qualifies.
+pub(super) fn fm_line_naming(
     ctx: &Ctx,
     added: Option<&HashMap<String, BTreeSet<usize>>>,
     path: &str,
@@ -29,15 +29,47 @@ pub(super) fn line_naming(
 ) -> Option<usize> {
     let text = ctx.current(path)?;
     let kept = added.map(|a| a.get(path));
-    text.lines()
-        .enumerate()
-        .map(|(n, l)| (n + 1, l))
+    let mut lines = text.lines().enumerate().map(|(n, l)| (n + 1, l));
+    if lines.next().is_none_or(|(_, l)| l.trim_end() != "---") {
+        return None;
+    }
+    lines
+        .take_while(|(_, l)| !matches!(l.trim_end(), "---" | "..."))
         .filter(|(no, _)| kept.is_none_or(|set| set.is_some_and(|s| s.contains(no))))
-        .find(|(_, l)| l.contains(target))
+        .find(|(_, l)| names_token(l, target))
         .map(|(no, _)| no)
+}
+
+/// Whether `line` holds `target` with no id character on either side, so `x/1` is not found in
+/// `x/10`. A colon may follow it: a pins key is written `<target>: sha256:...`.
+fn names_token(line: &str, target: &str) -> bool {
+    let inner = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '/' | '#' | '.');
+    !target.is_empty()
+        && line.match_indices(target).any(|(at, _)| {
+            let before = line[..at].chars().next_back();
+            let after = line[at + target.len()..].chars().next();
+            before.is_none_or(|c| !inner(c) && c != ':') && after.is_none_or(|c| !inner(c))
+        })
 }
 
 /// Whether a body citation at `path:line` belongs to the run.
 pub(super) fn reads(added: Option<&HashMap<String, BTreeSet<usize>>>, path: &str, line: usize) -> bool {
     added.is_none_or(|a| a.get(path).is_some_and(|s| s.contains(&line)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_token;
+
+    #[test]
+    fn a_target_is_found_only_as_a_whole_token() {
+        assert!(names_token("  - ci:adr:x/1", "ci:adr:x/1"));
+        assert!(names_token("rel: {depends_on: [ci:adr:x/1, ci:adr:x/2]}", "ci:adr:x/1"));
+        assert!(names_token("  ci:adr:x/1: sha256:0123456789ab", "ci:adr:x/1"));
+        assert!(names_token("  - 'ci:adr:x/1'", "ci:adr:x/1"));
+        assert!(!names_token("  - ci:adr:x/10", "ci:adr:x/1"), "a prefix of a longer id");
+        assert!(!names_token("  - aci:adr:x/1", "ci:adr:x/1"), "a suffix of a longer id");
+        assert!(!names_token("  - org:ci:adr:x/1", "ci:adr:x/1"), "inside another remote reference");
+        assert!(names_token("  - ci:adr:x/10, ci:adr:x/1", "ci:adr:x/1"), "a later whole occurrence");
+    }
 }
