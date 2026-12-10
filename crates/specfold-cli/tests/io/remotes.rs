@@ -529,6 +529,26 @@ fn l11_loads_no_remote_when_none_is_cited() {
 }
 
 #[test]
+fn l6_and_l11_share_one_cites_scan_per_run() {
+    let (_shared, app, _, _me, _p) = with_absent_remote();
+    app.write("README.md", "See [[ci:guide:a/b]].\n");
+    let scans = |app: &common::Repo, extra: &[&str]| {
+        let mut args = vec!["check", "--rule", "L6", "--rule", "L11"];
+        args.extend_from_slice(extra);
+        let o = app.spec().args(&args).env("SPECFOLD_TRACE", "1").output().unwrap();
+        let err = String::from_utf8_lossy(&o.stderr).into_owned();
+        (err.matches("L6 list").count(), err)
+    };
+    let (n, err) = scans(&app, &[]);
+    assert_eq!(n, 1, "{err}");
+    app.commit("cite outside documents");
+    app.write("README.md", "See [[ci:guide:a/b]] and [[ci:adr:x/y]].\n");
+    app.git(&["add", "README.md"]);
+    let (n, err) = scans(&app, &["--staged"]);
+    assert_eq!(n, 1, "{err}");
+}
+
+#[test]
 fn e1_a_clone_no_public_path_names_refuses_paths_missing_from_the_spec_root() {
     let (private, outside, clone) = spec_root_and_public_clone("\"libs/open\", \"packages/cli\"");
     let roots = outside.path().join("roots.toml");

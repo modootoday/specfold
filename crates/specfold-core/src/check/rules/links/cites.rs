@@ -77,8 +77,20 @@ fn targets(ctx: &Ctx, files: &Files) -> Listed {
 /// Files to read, each with the lines a ranged run reads (`None`: every line).
 type Listed = Vec<(String, Option<BTreeSet<usize>>)>;
 
-/// The files L6 reads and what each holds, or `None` when `[cites]` names no paths.
-fn scan(ctx: &Ctx) -> Option<(Listed, Vec<cites_scan::Extract>)> {
+/// The files `[cites]` names for a run and what each holds, made once per run and shared by L6
+/// and L11.
+pub(crate) struct CitesScan {
+    list: Listed,
+    extracts: Vec<cites_scan::Extract>,
+}
+
+/// The run's `[cites]` scan, or `None` when `[cites]` names no paths. The walk, the git reads
+/// and the cache write happen once per run, whichever rule asks first.
+fn scan<'c>(ctx: &'c Ctx) -> Option<&'c CitesScan> {
+    ctx.cites.get_or_init(|| scan_now(ctx)).as_ref()
+}
+
+fn scan_now(ctx: &Ctx) -> Option<CitesScan> {
     let cfg = &ctx.corpus.cfg.raw.cites;
     if cfg.paths.is_empty() {
         return None;
@@ -104,15 +116,15 @@ fn scan(ctx: &Ctx) -> Option<(Listed, Vec<cites_scan::Extract>)> {
         _ => Source::Disk,
     };
     let extracts = cites_scan::run(&ctx.corpus.cfg, &list, src, &pats, &known, &names);
-    Some((list, extracts))
+    Some(CitesScan { list, extracts })
 }
 
 /// The `[[…]]` references in `[cites]` files as L6 reads them: file, line and target.
 pub(super) fn wiki_refs(ctx: &Ctx) -> Vec<(String, usize, String)> {
-    let Some((list, extracts)) = scan(ctx) else { return vec![] };
+    let Some(s) = scan(ctx) else { return vec![] };
     let mut out = vec![];
-    for ((path, _), ex) in list.into_iter().zip(extracts) {
-        out.extend(ex.wiki.into_iter().map(|(no, _, target)| (path.clone(), no, target)));
+    for ((path, _), ex) in s.list.iter().zip(&s.extracts) {
+        out.extend(ex.wiki.iter().map(|(no, _, target)| (path.clone(), *no, target.clone())));
     }
     out
 }
@@ -183,11 +195,11 @@ impl Rule for CitesOutside {
     }
 
     fn run(&self, ctx: &Ctx, out: &mut Vec<Finding>) {
-        let Some((list, extracts)) = scan(ctx) else { return };
+        let Some(s) = scan(ctx) else { return };
         let known = |t: &str| ctx.graph.by_path.contains_key(t) || ctx.graph.by_alias.contains_key(t);
         let start = std::time::Instant::now();
         let mut memo = Memo::new();
-        for ((path, _), ex) in list.iter().zip(extracts) {
+        for ((path, _), ex) in s.list.iter().zip(&s.extracts) {
             for (no, written, target) in &ex.wiki {
                 out.extend(judge(ctx, &mut memo, (path, *no), written, target, false));
             }

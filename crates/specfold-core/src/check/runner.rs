@@ -46,7 +46,7 @@ pub fn run(c: &Corpus, g: &Graph, range: Range, opts: &Options, sel: &Selection)
     let t = std::time::Instant::now();
     let scope = Scope::build(c, g, range)?;
     let t = crate::trace::phase("scope", t);
-    let ctx = Ctx { corpus: c, graph: g, scope: &scope, opts };
+    let ctx = Ctx { corpus: c, graph: g, scope: &scope, opts, cites: Default::default() };
     let staged = matches!(scope.range, Range::Staged);
     let rules: Vec<_> = catalog()
         .into_iter()

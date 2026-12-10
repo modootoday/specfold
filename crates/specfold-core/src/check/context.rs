@@ -1,9 +1,11 @@
 //! Everything a rule needs: the corpus, its graph, the scope of the run and the options.
 
+use super::rules::CitesScan;
 use super::scope::Scope;
 use crate::corpus::Corpus;
 use crate::corpus::graph::Graph;
 use crate::workspace::vcs;
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Default)]
 pub struct Options {
@@ -25,6 +27,8 @@ pub struct Ctx<'a> {
     pub graph: &'a Graph,
     pub scope: &'a Scope,
     pub opts: &'a Options,
+    /// The [cites] scan, made once per run: L6 and L11 both read it, and run in parallel.
+    pub(crate) cites: OnceLock<Option<CitesScan>>,
 }
 
 impl Ctx<'_> {

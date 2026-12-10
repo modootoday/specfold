@@ -56,7 +56,7 @@ fn top_level_key(line: &str) -> Option<&str> {
     if line.starts_with([' ', '\t', '-', '#']) {
         return None;
     }
-    line.split_once(':').map(|(k, _)| k.trim()).filter(|k| !k.is_empty())
+    line.split_once(':').map(|(k, _)| k.trim().trim_matches(['"', '\''])).filter(|k| !k.is_empty())
 }
 
 /// Whether `line` holds `target` with no id character on either side, so `x/1` is not found in
@@ -85,6 +85,8 @@ mod tests {
     fn only_an_unindented_key_line_opens_a_block() {
         assert_eq!(top_level_key("rel:"), Some("rel"));
         assert_eq!(top_level_key("pins: {}"), Some("pins"));
+        assert_eq!(top_level_key("\"rel\":"), Some("rel"));
+        assert_eq!(top_level_key("'pins': {}"), Some("pins"));
         assert_eq!(top_level_key("  depends_on: [ci:adr:x/1]"), None);
         assert_eq!(top_level_key("- ci:adr:x/1"), None);
         assert_eq!(top_level_key(""), None);
