@@ -7,7 +7,7 @@ use crate::check::finding::Finding;
 use crate::check::rule::{Rule, RuleInfo, skipped};
 use crate::corpus::graph::DOC_RELATIONS;
 use crate::workspace::remotes;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 
 pub struct RemotesPresent;
@@ -20,11 +20,44 @@ enum Absent {
     Unreadable(PathBuf),
 }
 
-/// Each configured remote the other L rules skip because it cannot be loaded.
-fn absent(ctx: &Ctx) -> BTreeMap<String, Absent> {
+/// A frontmatter citation: the top-level key it sits under and its target.
+type FmTarget = (&'static str, String);
+
+/// The relation and pin targets of the documents the run covers, whatever remote they name.
+fn fm_targets(ctx: &Ctx) -> Vec<(usize, Vec<FmTarget>)> {
+    let mut out = vec![];
+    for (i, d) in ctx.corpus.docs.iter().enumerate() {
+        if !ctx.scope.covers(i) || skipped(d, "L11") {
+            continue;
+        }
+        let rel = d.rel().into_iter().filter(|(k, _)| DOC_RELATIONS.contains(&k.as_str()));
+        let mut ts: Vec<FmTarget> = rel.flat_map(|(_, ts)| ts).map(|t| ("rel", t)).collect();
+        let pins = d.fm().and_then(|m| m.get("pins")).and_then(|p| p.as_object());
+        ts.extend(pins.into_iter().flat_map(|m| m.keys().map(|k| ("pins", k.clone()))));
+        out.push((i, ts));
+    }
+    out
+}
+
+/// The remotes named by any citation the run may read, found without reading a remote.
+fn cited_names<'a>(
+    ctx: &'a Ctx,
+    fm: &'a [(usize, Vec<FmTarget>)],
+    refs: &'a [(String, usize, String)],
+) -> BTreeSet<&'a str> {
+    let cfg = &ctx.corpus.cfg;
+    let links = fm.iter().flat_map(|(i, _)| ctx.corpus.docs[*i].links.iter().map(|l| l.item.as_str()));
+    let fm = fm.iter().flat_map(|(_, ts)| ts.iter().map(|(_, t)| t.as_str()));
+    let refs = refs.iter().map(|(_, _, t)| t.as_str());
+    links.chain(fm).chain(refs).filter_map(|t| remotes::split(cfg, t).map(|(name, _)| name)).collect()
+}
+
+/// Each cited remote the other L rules skip because it cannot be loaded. Only a cited remote is
+/// loaded, so a run that cites none reads no remote.
+fn absent(ctx: &Ctx, cited: &BTreeSet<&str>) -> BTreeMap<String, Absent> {
     let cfg = &ctx.corpus.cfg;
     let mut out = BTreeMap::new();
-    for (name, r) in &cfg.raw.remotes {
+    for (name, r) in cfg.raw.remotes.iter().filter(|(name, _)| cited.contains(name.as_str())) {
         if remotes::load(cfg, name).is_some() {
             continue;
         }
@@ -44,7 +77,12 @@ fn absent(ctx: &Ctx) -> BTreeMap<String, Absent> {
 }
 
 /// Every citation the run reads of an absent remote, by remote: file and line.
-fn citations(ctx: &Ctx, absent: &BTreeMap<String, Absent>) -> BTreeMap<String, Vec<(String, usize)>> {
+fn citations(
+    ctx: &Ctx,
+    absent: &BTreeMap<String, Absent>,
+    fm: &[(usize, Vec<FmTarget>)],
+    refs: Vec<(String, usize, String)>,
+) -> BTreeMap<String, Vec<(String, usize)>> {
     let cfg = &ctx.corpus.cfg;
     let added = added_lines(ctx);
     let added = added.as_ref();
@@ -55,27 +93,23 @@ fn citations(ctx: &Ctx, absent: &BTreeMap<String, Absent>) -> BTreeMap<String, V
             cited.entry(name.to_string()).or_default().push((path.to_string(), line));
         }
     };
-    for (i, d) in ctx.corpus.docs.iter().enumerate() {
-        if !ctx.scope.covers(i) || skipped(d, "L11") {
-            continue;
-        }
+    for (i, ts) in fm {
+        let d = &ctx.corpus.docs[*i];
         for l in d.links.iter().filter(|l| of_absent(&l.item) && reads(added, &l.path, l.line)) {
             note(&l.item, &l.path, l.line);
         }
-        let pins = d.fm().and_then(|m| m.get("pins")).and_then(|p| p.as_object()).map(|m| m.keys().cloned());
-        let rel = d.rel().into_iter().filter(|(k, _)| DOC_RELATIONS.contains(&k.as_str())).flat_map(|(_, ts)| ts);
-        for t in rel.chain(pins.into_iter().flatten()).filter(|t| of_absent(t)) {
+        for (key, t) in ts.iter().filter(|(_, t)| of_absent(t)) {
             // A ranged run counts a frontmatter citation only on a line the change adds.
-            match fm_line_naming(ctx, added, &d.path, &t) {
-                Some(line) => note(&t, &d.path, line),
-                None if added.is_none() => note(&t, &d.path, key_line(ctx, &d.path, "rel")),
+            match fm_line_naming(ctx, added, &d.path, key, t) {
+                Some(line) => note(t, &d.path, line),
+                None if added.is_none() => note(t, &d.path, key_line(ctx, &d.path, key)),
                 None => {}
             }
         }
     }
     // A [cites] glob may reach a bundle's chapter files, whose references d.links already holds.
     let chapters: HashSet<&str> = ctx.corpus.docs.iter().flat_map(|d| d.chapters.iter().map(String::as_str)).collect();
-    for (path, line, target) in wiki_refs(ctx) {
+    for (path, line, target) in refs {
         if of_absent(&target) && !chapters.contains(path.as_str()) {
             note(&target, &path, line);
         }
@@ -111,11 +145,16 @@ impl Rule for RemotesPresent {
     }
 
     fn run(&self, ctx: &Ctx, out: &mut Vec<Finding>) {
-        let absent = absent(ctx);
+        if ctx.corpus.cfg.raw.remotes.is_empty() {
+            return;
+        }
+        let fm = fm_targets(ctx);
+        let refs = wiki_refs(ctx);
+        let absent = absent(ctx, &cited_names(ctx, &fm, &refs));
         if absent.is_empty() {
             return;
         }
-        for (name, mut at) in citations(ctx, &absent) {
+        for (name, mut at) in citations(ctx, &absent, &fm, refs) {
             let Some(reason) = absent.get(&name).map(|a| why(&name, a)) else { continue };
             at.sort();
             let n = at.len();

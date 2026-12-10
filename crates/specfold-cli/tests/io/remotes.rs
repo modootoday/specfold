@@ -492,6 +492,43 @@ fn l11_staged_a_longer_id_on_an_added_line_does_not_count_its_prefix() {
 }
 
 #[test]
+fn l11_staged_a_new_pin_does_not_count_the_relation_to_the_same_target() {
+    let (_shared, app, _, me, p) = with_absent_remote();
+    assert_eq!(app.json(&["set", &me, "rel.depends_on+=ci:guide:a/b", "--write"]).0, 0);
+    app.commit("relate to an absent remote");
+    app.write(&p, &app.read(&p).replacen("\nstatus:", "\npins:\n  ci:guide:a/b: sha256:0123456789ab\nstatus:", 1));
+    app.git(&["add", &p]);
+    let (_, items) = l11(&app, &["--staged"]);
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert!(items[0]["message"].as_str().unwrap().contains("1 citation "), "only the pin: {items:?}");
+}
+
+#[test]
+fn l11_staged_reads_the_frontmatter_of_a_file_saved_with_a_byte_order_mark() {
+    let (_shared, app, _, _me, p) = with_absent_remote();
+    app.write(&p, &format!("\u{feff}{}", app.read(&p)));
+    app.commit("save with a byte order mark");
+    app.write(&p, &app.read(&p).replacen("  governs:", "  depends_on: [ci:guide:a/b]\n  governs:", 1));
+    app.git(&["add", &p]);
+    let (_, items) = l11(&app, &["--staged"]);
+    assert_eq!(items.len(), 1, "{items:?}");
+}
+
+#[test]
+fn l11_loads_no_remote_when_none_is_cited() {
+    let (_shared, app, doc, _me, p) = with_absent_remote();
+    let trace = |app: &common::Repo| {
+        let o = app.spec().args(["check", "--rule", "L11"]).env("SPECFOLD_TRACE", "1").output().unwrap();
+        String::from_utf8_lossy(&o.stderr).into_owned()
+    };
+    let t = trace(&app);
+    assert!(!t.contains("remote org"), "{t}");
+    app.write(&p, &(app.read(&p) + &format!("\nSee [[org:{doc}]].\n")));
+    let t = trace(&app);
+    assert!(t.contains("remote org"), "a cited remote is loaded: {t}");
+}
+
+#[test]
 fn e1_a_clone_no_public_path_names_refuses_paths_missing_from_the_spec_root() {
     let (private, outside, clone) = spec_root_and_public_clone("\"libs/open\", \"packages/cli\"");
     let roots = outside.path().join("roots.toml");

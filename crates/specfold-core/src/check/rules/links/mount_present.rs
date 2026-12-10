@@ -9,36 +9,55 @@ use crate::workspace::remotes::{self, Parent};
 
 pub struct MountPresent;
 
-/// Every reference and relation target the run reads that L1 or L3 hands to the mounting
-/// workspace: file and line. L1 hands over a reference that names nothing here; L3 also a
-/// target whose anchor is missing here.
-fn left_to_parent(ctx: &Ctx) -> Vec<(String, usize)> {
+/// What one covered document hands to the mounting workspace: its index, the indices of those
+/// body references, and those relation targets.
+type Handed = (usize, Vec<usize>, Vec<String>);
+
+/// Every reference and relation target that L1 or L3 hands to the mounting workspace, from the
+/// graph alone. L1 hands over a reference that names nothing here; L3 also a target whose anchor
+/// is missing here.
+fn handed(ctx: &Ctx) -> Vec<Handed> {
     let cfg = &ctx.corpus.cfg;
-    let added = added_lines(ctx);
-    let added = added.as_ref();
     let local = |t: &str| remotes::split(cfg, t).is_none();
-    let body = |owner: &str, t: &str| local(t) && matches!(ctx.graph.resolve_from(owner, t), Resolution::Missing);
-    let rel = |owner: &str, t: &str| {
-        local(t) && matches!(ctx.graph.resolve_from(owner, t), Resolution::Missing | Resolution::MissingAnchor { .. })
-    };
     let mut out = vec![];
     for (i, d) in ctx.corpus.docs.iter().enumerate() {
         if !ctx.scope.covers(i) || skipped(d, "L12") {
             continue;
         }
-        for l in d.links.iter().filter(|l| reads(added, &l.path, l.line) && body(&d.id.owner, &l.item)) {
+        let resolve = |t: &str| ctx.graph.resolve_from(&d.id.owner, t);
+        let links: Vec<usize> = (0..d.links.len())
+            .filter(|&k| local(&d.links[k].item) && matches!(resolve(&d.links[k].item), Resolution::Missing))
+            .collect();
+        let rels: Vec<String> = d
+            .rel()
+            .into_iter()
+            .filter(|(kind, _)| DOC_RELATIONS.contains(&kind.as_str()))
+            .flat_map(|(_, ts)| ts)
+            .filter(|t| local(t) && matches!(resolve(t), Resolution::Missing | Resolution::MissingAnchor { .. }))
+            .collect();
+        if !links.is_empty() || !rels.is_empty() {
+            out.push((i, links, rels));
+        }
+    }
+    out
+}
+
+/// Where each handed reference and target sits, file and line, keeping in a ranged run only those
+/// on a line the change adds.
+fn located(ctx: &Ctx, handed: &[Handed]) -> Vec<(String, usize)> {
+    let added = added_lines(ctx);
+    let added = added.as_ref();
+    let mut out = vec![];
+    for (i, links, rels) in handed {
+        let d = &ctx.corpus.docs[*i];
+        for l in links.iter().map(|&k| &d.links[k]).filter(|l| reads(added, &l.path, l.line)) {
             out.push((l.path.clone(), l.line));
         }
-        for (kind, targets) in d.rel() {
-            if !DOC_RELATIONS.contains(&kind.as_str()) {
-                continue;
-            }
-            for t in targets.iter().filter(|t| rel(&d.id.owner, t)) {
-                match fm_line_naming(ctx, added, &d.path, t) {
-                    Some(line) => out.push((d.path.clone(), line)),
-                    None if added.is_none() => out.push((d.path.clone(), key_line(ctx, &d.path, "rel"))),
-                    None => {}
-                }
+        for t in rels {
+            match fm_line_naming(ctx, added, &d.path, "rel", t) {
+                Some(line) => out.push((d.path.clone(), line)),
+                None if added.is_none() => out.push((d.path.clone(), key_line(ctx, &d.path, "rel"))),
+                None => {}
             }
         }
     }
@@ -58,11 +77,13 @@ impl Rule for MountPresent {
     fn run(&self, ctx: &Ctx, out: &mut Vec<Finding>) {
         let cfg = &ctx.corpus.cfg;
         let Some(mount) = cfg.raw.owners.mount_dir() else { return };
-        // A present workspace is the usual case, and parent() is read once per process.
-        if !matches!(remotes::parent(cfg), Parent::Absent) {
+        // parent() loads the whole workspace, so it is read only when a target is handed to it,
+        // as L1 and L3 read it; file lines are read only once it proves absent.
+        let handed = handed(ctx);
+        if handed.is_empty() || !matches!(remotes::parent(cfg), Parent::Absent) {
             return;
         }
-        let mut at = left_to_parent(ctx);
+        let mut at = located(ctx, &handed);
         at.sort();
         let n = at.len();
         let Some((path, line)) = at.first() else { return };

@@ -139,6 +139,20 @@ fn l12_counts_a_relation_whose_anchor_is_missing_here_as_l3_hands_it_over() {
 }
 
 #[test]
+fn l12_reads_the_workspace_only_when_a_target_is_handed_to_it() {
+    let m = in_workspace();
+    let trace = |r: &common::Repo| {
+        let o = r.spec().args(["check", "--rule", "L12"]).env("SPECFOLD_TRACE", "1").output().unwrap();
+        String::from_utf8_lossy(&o.stderr).into_owned()
+    };
+    let t = trace(&m.brand);
+    assert!(t.contains("remote workspace"), "{t}");
+    std::fs::remove_file(m.brand.path().join(&m.path)).unwrap();
+    let t = trace(&m.brand);
+    assert!(!t.contains("remote workspace"), "{t}");
+}
+
+#[test]
 fn l12_with_the_workspace_on_disk_reports_nothing() {
     let m = in_workspace();
     let (code, v) = m.brand.json(&["check", "--rule", "L12"]);
