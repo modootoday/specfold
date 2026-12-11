@@ -50,7 +50,9 @@ fn notes_step() -> String {
 
 fn run_notes(dir: &Path, version: &str) -> String {
     let summary = dir.join("summary.md");
-    let ok = std::process::Command::new("bash")
+    // Windows finds the WSL launcher bash.exe in System32 before PATH; Git's sh runs the script.
+    let shell = if cfg!(windows) { "sh" } else { "bash" };
+    let ok = std::process::Command::new(shell)
         .args(["-euc", &notes_step()])
         .current_dir(dir)
         .env("VERSION", version)

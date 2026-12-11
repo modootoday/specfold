@@ -665,7 +665,7 @@ fn d1_counts_deleted_and_renamed_away_code_and_its_fix_runs() {
     assert!(fix.starts_with("spec new change ") && fix.contains(&format!("--depends-on {sot}")), "{fix}");
     let out = std::process::Command::new("sh")
         .arg("-c")
-        .arg(fix.replacen("spec", common::bin_dir().join("spec").to_str().unwrap(), 1))
+        .arg(fix.replacen("spec", &common::sh_path(common::bin_dir().join("spec")), 1))
         .current_dir(r.path())
         .env("SPECFOLD_CACHE", r.path().join(".cache"))
         .envs(r.isolated_env())

@@ -10,8 +10,8 @@ fn guard_masks_terms_and_reads_a_private_list() {
     std::fs::write(&private, "acme-internal\n").unwrap();
     let toml = r.read("spec.toml")
         + &format!(
-            "[[guards]]\nname = \"public\"\npaths = [\"libs/open/**\"]\nrange = \"all\"\ndeny_terms_file = \"{}\"\n",
-            private.display()
+            "[[guards]]\nname = \"public\"\npaths = [\"libs/open/**\"]\nrange = \"all\"\ndeny_terms_file = {}\n",
+            common::toml_path(&private)
         );
     r.write("spec.toml", &toml);
     r.write("libs/open/readme.md", "Built for ACME-Internal.\n");

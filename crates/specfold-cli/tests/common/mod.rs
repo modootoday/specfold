@@ -92,6 +92,8 @@ pub fn repo() -> Repo {
     r.git(&["init", "-q", "-b", "main"]);
     r.git(&["config", "user.email", "test@example.com"]);
     r.git(&["config", "user.name", "tester"]);
+    // A host-wide core.autocrlf (the Windows default) would make git restore write CRLF.
+    r.git(&["config", "core.autocrlf", "false"]);
     r.write("services/shop/src/cart/total.rs", "fn total() {}\n");
     r.write("services/blog/src/main.rs", "fn main() {}\n");
     r.write("libs/auth/Cargo.toml", "[package]\nname = \"auth\"\n");
@@ -117,6 +119,47 @@ pub fn isolated_env(home: &Path) -> [(&'static str, PathBuf); 3] {
 
 pub fn bin_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_spec")).parent().unwrap().to_path_buf()
+}
+
+/// `p` as a quoted TOML string; a Windows path holds backslashes that TOML would read as escapes.
+pub fn toml_path(p: impl AsRef<Path>) -> String {
+    let s = p.as_ref().to_string_lossy();
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// `p` as one word of a sh -c script; the shell would read backslashes as escapes.
+pub fn sh_path(p: impl AsRef<Path>) -> String {
+    let s = p.as_ref().to_string_lossy().replace('\\', "/");
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// A suggested command split back into its words, undoing the single quotes of shell quoting.
+pub fn shell_words(cmd: &str) -> Vec<String> {
+    let (mut out, mut cur, mut quoted, mut any) = (vec![], String::new(), false, false);
+    let mut chars = cmd.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => (quoted, any) = (!quoted, true),
+            '\\' if !quoted => {
+                cur.extend(chars.next());
+                any = true;
+            }
+            ' ' if !quoted => {
+                if any {
+                    out.push(std::mem::take(&mut cur));
+                }
+                any = false;
+            }
+            _ => {
+                cur.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        out.push(cur);
+    }
+    out
 }
 
 /// LSP messages framed with Content-Length headers, as an editor sends them.
@@ -168,12 +211,17 @@ pub fn doc_path(r: &Repo, id: &str) -> String {
 
 /// Every Markdown file under `dir`.
 pub fn md_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    files_with_ext(dir, "md")
+}
+
+/// Every file under `dir` whose extension is `ext`.
+pub fn files_with_ext(dir: &std::path::Path, ext: &str) -> Vec<std::path::PathBuf> {
     let mut out = vec![];
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {
-            out.extend(md_files(&p))
-        } else if p.extension().is_some_and(|x| x == "md") {
+            out.extend(files_with_ext(&p, ext))
+        } else if p.extension().is_some_and(|x| x == ext) {
             out.push(p)
         }
     }

@@ -12,7 +12,7 @@ fn with_store(r: &common::Repo, guard: &str) {
     let store = r.path().join("store");
     std::fs::create_dir_all(&store).unwrap();
     let mut toml = r.read("spec.toml");
-    toml.push_str(&format!("[files.store]\nkind = \"dir\"\npath = \"{}\"\n{guard}", store.display()));
+    toml.push_str(&format!("[files.store]\nkind = \"dir\"\npath = {}\n{guard}", common::toml_path(&store)));
     r.write("spec.toml", &toml);
 }
 

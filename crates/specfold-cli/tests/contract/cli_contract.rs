@@ -598,8 +598,8 @@ fn sd5_sync_export_and_attach_previews_refuse_alike() {
     r.write(
         "spec.toml",
         &format!(
-            "{base}[[assets]]\nkind = \"skill\"\npath = \".agents/skills\"\n[[assets]]\nkind = \"skill\"\npath = \".claude/skills\"\ncopy_of = \".agents/skills\"\n[files.store]\nkind = \"dir\"\npath = \"{}\"\n",
-            store.display()
+            "{base}[[assets]]\nkind = \"skill\"\npath = \".agents/skills\"\n[[assets]]\nkind = \"skill\"\npath = \".claude/skills\"\ncopy_of = \".agents/skills\"\n[files.store]\nkind = \"dir\"\npath = {}\n",
+            common::toml_path(&store)
         ),
     );
     r.write(".agents/skills/pdf/SKILL.md", "---\nname: pdf\ndescription: Read PDFs.\n---\n");

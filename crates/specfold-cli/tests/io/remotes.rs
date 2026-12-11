@@ -9,10 +9,10 @@ fn remote_references_resolve_read_only_and_absent_remotes_are_skipped() {
     let decision = shared.new_doc("guide", "services/shop", "Shared setup");
     let app = common::repo();
     let cfg = app.read("spec.toml");
-    let dir = shared.path().to_string_lossy().to_string();
+    let dir = common::toml_path(shared.path());
     app.write(
         "spec.toml",
-        &format!("{cfg}[remotes.org]\npath = \"{dir}\"\n[remotes.ci]\npath = \"/nonexistent/shared\"\n"),
+        &format!("{cfg}[remotes.org]\npath = {dir}\n[remotes.ci]\npath = \"/nonexistent/shared\"\n"),
     );
     let me = app.new_doc("guide", "services/shop", "Uses the shared setup");
     let p = app.json(&["resolve", &me]).1["path"].as_str().unwrap().to_string();
@@ -55,11 +55,11 @@ fn linked() -> (common::Repo, common::Repo, String) {
     let doc = shared.new_doc("guide", "services/shop", "Shared setup");
     let app = common::repo();
     let cfg = app.read("spec.toml");
-    let dir = shared.path().to_string_lossy().to_string();
+    let dir = common::toml_path(shared.path());
     app.write(
         "spec.toml",
         &format!(
-            "{cfg}[cites]\npaths = [\"README.md\"]\n[remotes.org]\npath = \"{dir}\"\n[remotes.ci]\npath = \"/nonexistent/shared\"\n"
+            "{cfg}[cites]\npaths = [\"README.md\"]\n[remotes.org]\npath = {dir}\n[remotes.ci]\npath = \"/nonexistent/shared\"\n"
         ),
     );
     (shared, app, doc)
@@ -139,7 +139,7 @@ fn consumers_of_a_shared_document_are_listed_from_either_side() {
     assert_eq!(v["items"][0]["id"], me.as_str(), "{v}");
     assert_eq!(v["items"][0]["via"], "pins", "{v}");
     let cfg = shared.read("spec.toml");
-    shared.write("spec.toml", &format!("{cfg}[remotes.apps]\npath = \"{}\"\n", app.path().to_string_lossy()));
+    shared.write("spec.toml", &format!("{cfg}[remotes.apps]\npath = {}\n", common::toml_path(app.path())));
     let (code, v) = shared.json(&["graph", "consumers", &doc]);
     assert_eq!(code, 0, "{v}");
     assert_eq!(v["items"][0]["repo"], "apps", "{v}");
@@ -235,7 +235,7 @@ fn another_repository_is_read_with_show_in_and_a_retired_remote_target_warns_whe
     let dir = shared.path().to_string_lossy().to_string();
     let (code, t) = app.text(&["show", &old, "--in", &dir]);
     assert!(code == 0 && t.contains("Old setup"), "{t}");
-    app.write("spec.toml", &format!("{}[remotes.org]\npath = \"{dir}\"\n", app.read("spec.toml")));
+    app.write("spec.toml", &format!("{}[remotes.org]\npath = {}\n", app.read("spec.toml"), common::toml_path(&dir)));
     let me = app.new_doc("guide", "services/shop", "Uses it");
     assert_eq!(app.json(&["set", &me, &format!("rel.depends_on+=org:{old}"), "--write"]).0, 0);
     let new = shared.new_doc("guide", "services/shop", "New setup");
@@ -262,7 +262,8 @@ fn a_public_repository_mapped_to_a_private_root_resolves_ids_and_writes_nothing_
         (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
     };
     assert_ne!(run(&["show", &id]).0, 0, "unmapped: the public repository has no such document");
-    let text = format!("[[root]]\nrepo = \"{}\"\nspec = \"{}\"\n", pubdir.display(), private.path().display());
+    let text =
+        format!("[[root]]\nrepo = {}\nspec = {}\n", common::toml_path(&pubdir), common::toml_path(private.path()));
     std::fs::write(&roots, text).unwrap();
     let (code, t) = run(&["show", &id]);
     assert!(code == 0 && t.contains("Private note"), "{t}");
@@ -283,7 +284,7 @@ fn an_id_prefix_resolves_from_the_user_level_roots_file_and_an_unknown_one_is_na
         let both = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
         (out.status.code().unwrap_or(-1), both)
     };
-    std::fs::write(&roots, format!("[prefix]\nlib = \"{}\"\n", other.path().display())).unwrap();
+    std::fs::write(&roots, format!("[prefix]\nlib = {}\n", common::toml_path(other.path()))).unwrap();
     let (code, t) = run(&["show", &format!("lib:{id}")]);
     assert!(code == 0 && t.contains("Over there"), "{t}");
     let (code, t) = run(&["show", &format!("zz:{id}")]);
@@ -331,7 +332,7 @@ fn e1_a_path_typed_in_a_mapped_public_clone_is_read_below_its_public_path() {
     assert!(want.contains("would create adr:shop/"), "{want}");
     std::fs::write(
         &roots,
-        format!("[[root]]\nrepo = \"{}\"\nspec = \"{}\"\n", clone.display(), private.path().display()),
+        format!("[[root]]\nrepo = {}\nspec = {}\n", common::toml_path(&clone), common::toml_path(private.path())),
     )
     .unwrap();
     let (code, t) = run_in(&private, &clone, &roots, &["new", "adr", "X", "--governs", "src/a.rs"]);
@@ -375,7 +376,8 @@ fn l11_a_cited_absent_remote_warns_once_naming_every_directory_tried() {
     assert_eq!(items.len(), 1, "one finding per remote: {items:?}");
     let f = &items[0];
     assert_eq!((f["rule"].as_str(), f["severity"].as_str()), (Some("L11"), Some("warn")), "{f}");
-    let m = f["message"].as_str().unwrap();
+    // The directories tried are shown in the platform's own form.
+    let m = f["message"].as_str().unwrap().replace('\\', "/");
     assert!(m.contains("remote ci") && m.contains("2 citations"), "{m}");
     assert!(m.contains("/nonexistent/shared") && m.contains("vendor/shared"), "{m}");
     assert_eq!(f["path"].as_str(), Some(p.as_str()), "{f}");
@@ -448,7 +450,7 @@ fn l11_a_remote_directory_with_an_unreadable_spec_toml_is_reported_as_such() {
     app.write(&p, &(app.read(&p) + "\nSee [[ci:guide:a/b]].\n"));
     let (code, items) = l11(&app, &[]);
     assert_eq!((code, items.len()), (0, 1), "{items:?}");
-    let m = items[0]["message"].as_str().unwrap();
+    let m = items[0]["message"].as_str().unwrap().replace('\\', "/");
     assert!(m.contains("vendor/shared is on disk but its spec.toml cannot be read"), "{m}");
     assert!(!m.contains("none of its directories"), "{m}");
 }
@@ -564,7 +566,8 @@ fn a_run_selecting_neither_l6_nor_l11_does_not_scan_cites() {
 fn e1_a_clone_no_public_path_names_refuses_paths_missing_from_the_spec_root() {
     let (private, outside, clone) = spec_root_and_public_clone("\"libs/open\", \"packages/cli\"");
     let roots = outside.path().join("roots.toml");
-    let entry = format!("[[root]]\nrepo = \"{}\"\nspec = \"{}\"\n", clone.display(), private.path().display());
+    let entry =
+        format!("[[root]]\nrepo = {}\nspec = {}\n", common::toml_path(&clone), common::toml_path(private.path()));
     std::fs::write(&roots, &entry).unwrap();
     let (code, t) = run_in(&private, &clone, &roots, &["new", "adr", "X", "--governs", "src/a.rs"]);
     assert!(code == 2 && t.contains("no [public] path there is named for that repository"), "{t}");

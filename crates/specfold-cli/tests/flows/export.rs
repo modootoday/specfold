@@ -481,7 +481,8 @@ fn c104_an_out_outside_the_repository_is_listed_not_git_statused() {
     let (code, v) = r.json(&["export", "markdown", "--target", "obsidian", "--out", out.to_str().unwrap()]);
     assert_eq!(code, 0, "{v}");
     assert_eq!(v["unresolved"].as_array().unwrap().len(), 0, "{v}");
-    assert_eq!(v["next"], format!("ls {}", out.display()), "git cannot see outside the repository: {v}");
+    let shown = specfold_core::suggest::shell::quote(out.to_str().unwrap());
+    assert_eq!(v["next"], format!("ls {shown}"), "git cannot see outside the repository: {v}");
     let (code, v) = r.json(&["export", "markdown", "--target", "obsidian", "--out", "vault"]);
     assert_eq!(code, 0, "{v}");
     assert_eq!(v["next"], "git status --short -- vault", "inside, git status still applies: {v}");
@@ -514,7 +515,8 @@ fn c177_export_preview_next_keeps_the_content_flags_but_not_no_guard() {
     let next = preview["next"].as_str().unwrap().to_string();
     assert!(next.contains(" --banner") && next.contains(" --local"), "{next}");
     assert!(!next.contains("--dry-run") && !next.contains("--no-guard"), "{next}");
-    let words: Vec<&str> = next.split(' ').skip(1).collect();
+    let words = common::shell_words(&next);
+    let words: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
     let (code, wrote) = r.json(&words);
     assert_eq!(code, 0, "{wrote}");
     assert_eq!(wrote["docs"], preview["docs"], "the write matches the preview");
