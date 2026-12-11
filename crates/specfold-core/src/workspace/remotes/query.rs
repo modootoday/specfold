@@ -16,14 +16,18 @@ pub fn split<'a>(cfg: &Config, text: &'a str) -> Option<(&'a str, &'a str)> {
     (cfg.raw.remotes.contains_key(name) && cfg.registry.get(name).is_none()).then_some((name, rest))
 }
 
-/// Resolves `<name>:<id>[#anchor]` against the remote repository.
+/// Resolves `<name>:<id>[#anchor]` against the remote repository. An id a subset remote
+/// (`[spec] subset = true`) lacks is `OutsideSubset`, not `Missing`.
 pub fn resolve(cfg: &Config, text: &str) -> Remote {
     let Some((name, rest)) = split(cfg, text) else { return Remote::Local };
     let name = name.to_string();
     let Some(l) = load(cfg, &name) else {
         return Remote::Absent { path: dir(cfg, &name).unwrap_or_default(), name };
     };
-    resolve_loaded(name, &l, rest)
+    match resolve_loaded(name, &l, rest) {
+        Remote::Missing { name, id } if l.corpus.cfg.raw.spec.subset => Remote::OutsideSubset { name, id },
+        other => other,
+    }
 }
 
 /// Resolves `rest` (`<id>[#anchor]`, or an alias) in the loaded repository `l`, named `name`.
@@ -154,5 +158,30 @@ mod tests {
         assert!(matches!(resolve(&cfg, "gone:guide:root/setup"), Remote::Found { .. }), "a later candidate path");
         let external = |g: &str| crate::workspace::projects::is_external(&cfg, g);
         assert!(external("org:src/lib.rs") && !external("src/lib.rs"));
+    }
+
+    #[test]
+    fn subset_remote_missing_id_resolves_as_outside_subset() {
+        let tmp = tempfile::tempdir().unwrap();
+        let vendored = tmp.path().join("vendored");
+        write(&vendored.join("spec.toml"), "[spec]\nschema = 1\nsubset = true\n");
+        write(
+            &vendored.join(".spec/guide/setup.guide.md"),
+            "---\nid: guide:root/setup\ntitle: Setup\nstatus: active\n---\n\n# Setup\n",
+        );
+        let mut raw = RawConfig::default();
+        raw.remotes.insert(
+            "auth".into(),
+            crate::config::types::RemoteRoot { path: vendored.to_string_lossy().into(), paths: vec![], auto: false },
+        );
+        let cfg = Config::from_raw(tmp.path().join("app"), raw, false);
+        assert!(matches!(resolve(&cfg, "auth:guide:root/setup"), Remote::Found { .. }));
+        assert!(matches!(resolve(&cfg, "auth:guide:root/setup#zzz"), Remote::MissingAnchor { .. }));
+        match resolve(&cfg, "auth:guide:root/elsewhere") {
+            Remote::OutsideSubset { name, id } => {
+                assert_eq!((name.as_str(), id.as_str()), ("auth", "guide:root/elsewhere"))
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

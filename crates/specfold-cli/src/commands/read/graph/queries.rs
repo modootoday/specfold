@@ -89,7 +89,7 @@ pub(super) fn consumers(s: &Session, t: &str, mut o: Output) -> Result<Output> {
         Remote::Absent { name, path } => {
             bail!("the remote {name} is not on disk ({}); next: spec doctor", path.display())
         }
-        Remote::Missing { name, id } | Remote::MissingAnchor { name, id, .. } => {
+        Remote::Missing { name, id } | Remote::OutsideSubset { name, id } | Remote::MissingAnchor { name, id, .. } => {
             bail!("the remote {name} has no document {id}; next: spec doctor")
         }
         Remote::Ambiguous { name, ids } => bail!("{t} is ambiguous in the remote {name}: {}", ids.join(", ")),

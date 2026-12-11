@@ -7,19 +7,46 @@ pub(super) fn ids(ctx: &Ctx, list: &[usize]) -> Vec<String> {
     list.iter().map(|&i| ctx.corpus.docs[i].id.to_string()).collect()
 }
 
+/// What is wrong with a `<remote>:<id>` reference, after the words that name it.
+pub(super) enum RemoteProblem {
+    /// An error under the citing rule.
+    Wrong(String),
+    /// An id a subset remote does not hold: unverifiable here, so an L11 warning.
+    OutsideSubset(String),
+}
+
+impl RemoteProblem {
+    /// The finding for a reference written `written` at `path:line`, under the citing rule `rule`.
+    pub(super) fn finding(self, rule: &str, path: &str, line: usize, written: &str) -> Finding {
+        match self {
+            RemoteProblem::Wrong(m) => Finding::error(rule, path, line, format!("{written} {m}")),
+            RemoteProblem::OutsideSubset(m) => Finding::warn("L11", path, line, format!("{written} {m}")),
+        }
+    }
+}
+
 /// A `<remote>:<id>` reference: `None` when it is not one, `Some(None)` when it resolves (or
 /// the remote's directory is absent, which L11 reports), `Some(Some(problem))` otherwise.
 /// With a relation, the target's type is checked as for local targets.
-pub(super) fn remote_problem(ctx: &Ctx, text: &str, rel: Option<(&str, &str)>) -> Option<Option<String>> {
+pub(super) fn remote_problem(ctx: &Ctx, text: &str, rel: Option<(&str, &str)>) -> Option<Option<RemoteProblem>> {
     use crate::workspace::remotes::Remote;
-    Some(match crate::workspace::remotes::resolve(&ctx.corpus.cfg, text) {
+    let wrong = match crate::workspace::remotes::resolve(&ctx.corpus.cfg, text) {
         Remote::Local => return None,
         Remote::Absent { .. } => None,
         Remote::Found { ty, .. } => type_problem(&ty, rel),
         Remote::Missing { name, id } => Some(format!("names no document in the remote {name} ({id})")),
+        Remote::OutsideSubset { name, id } => {
+            return Some(Some(RemoteProblem::OutsideSubset(outside_subset(&name, &id))));
+        }
         Remote::MissingAnchor { name, id, anchor } => Some(format!("{name}:{id} has no anchor #{anchor}")),
         Remote::Ambiguous { name, ids } => Some(format!("is ambiguous in the remote {name}: {}", ids.join(", "))),
-    })
+    };
+    Some(wrong.map(RemoteProblem::Wrong))
+}
+
+/// The words after a reference to `id`, which the subset remote `name` does not hold.
+pub(super) fn outside_subset(name: &str, id: &str) -> String {
+    format!("is not in the vendored subset of the remote {name} ({id})")
 }
 
 /// A target missing here, looked up in the workspace that mounts this repository: `None` when
@@ -28,7 +55,7 @@ pub(super) fn remote_problem(ctx: &Ctx, text: &str, rel: Option<(&str, &str)>) -
 pub(super) fn parent_problem(ctx: &Ctx, text: &str, rel: Option<(&str, &str)>) -> Option<Option<String>> {
     use crate::workspace::remotes::{PARENT, Remote};
     match crate::workspace::remotes::resolve_in_parent(&ctx.corpus.cfg, text) {
-        Remote::Local | Remote::Missing { .. } => None,
+        Remote::Local | Remote::Missing { .. } | Remote::OutsideSubset { .. } => None,
         Remote::Absent { .. } => Some(None),
         Remote::Found { ty, .. } => Some(type_problem(&ty, rel)),
         Remote::MissingAnchor { id, anchor, .. } => Some(Some(format!("{id} in {PARENT} has no anchor #{anchor}"))),

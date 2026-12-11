@@ -260,6 +260,10 @@ fn remote(cfg: &Config, text: &str, l: &mut Link) {
             l.remote = Some(name.clone());
             format!("{id} is not in remote {name}")
         }
+        Remote::OutsideSubset { name, id } => {
+            l.remote = Some(name.clone());
+            format!("{id} is not in the vendored subset of remote {name}")
+        }
         Remote::MissingAnchor { name, id, anchor } => {
             l.remote = Some(name);
             format!("{id} has no anchor #{anchor}")

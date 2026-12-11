@@ -142,6 +142,10 @@ fn judge(ctx: &Ctx, memo: &mut Memo, at: (&str, usize), written: &str, target: &
             Remote::Local => None,
             Remote::Absent { .. } | Remote::Found { .. } => return None,
             Remote::Missing { name, id } => Some(format!("{written} names no document in the remote {name} ({id})")),
+            Remote::OutsideSubset { name, id } => {
+                let m = super::targets::outside_subset(&name, &id);
+                return Some(Finding::warn("L11", path, line, format!("{written} {m}")));
+            }
             Remote::MissingAnchor { name, id, anchor } => Some(format!("{name}:{id} has no anchor #{anchor}")),
             Remote::Ambiguous { name, ids } => {
                 Some(format!("{written} is ambiguous in the remote {name}: {}", ids.join(", ")))
@@ -186,7 +190,7 @@ impl Rule for CitesOutside {
         &RuleInfo {
             id: "L6",
             title: "citations outside documents still resolve",
-            explain: "Files listed in [cites] paths (code, READMEs, agent instructions) are read for [[id]] references, paths into spec directories and old paths from the alias table; a bash test such as `[[ -f x ]]` or `[[ $a == b ]]` is not a reference. A reference that names nothing is an error, and so is `[[<remote>:<id>]]` that names nothing in a configured remote whose directory is present (an absent remote directory is skipped here and reported once by L11); a reference to an owner whose directory is, or lies under, a submodule not checked out here is skipped and reported by L13; an old name or a path is reported with the id to write; a citation of a superseded, archived or rejected document is reported. Staged and ranged runs read only the lines the change adds, and lines matching [cites] history are left alone. Files inside a nested project ([owners] nested) are its own to check.",
+            explain: "Files listed in [cites] paths (code, READMEs, agent instructions) are read for [[id]] references, paths into spec directories and old paths from the alias table; a bash test such as `[[ -f x ]]` or `[[ $a == b ]]` is not a reference. A reference that names nothing is an error, and so is `[[<remote>:<id>]]` that names nothing in a configured remote whose directory is present (an absent remote directory is skipped here and reported once by L11, and an id that a remote declaring `[spec] subset = true` does not hold is an L11 warning); a reference to an owner whose directory is, or lies under, a submodule not checked out here is skipped and reported by L13; an old name or a path is reported with the id to write; a citation of a superseded, archived or rejected document is reported. Staged and ranged runs read only the lines the change adds, and lines matching [cites] history are left alone. Files inside a nested project ([owners] nested) are its own to check.",
             on_commit: true,
         }
     }

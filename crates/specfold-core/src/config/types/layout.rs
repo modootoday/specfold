@@ -15,11 +15,15 @@ pub struct SpecSection {
     /// the submodule (its last path segment). Off by default; an explicit `[remotes]` entry wins.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub submodule_remotes: bool,
+    /// This repository is a vendored copy holding only some documents of the real one. Another
+    /// repository that reads it as a remote warns (L11) on an id it lacks instead of failing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subset: bool,
 }
 
 impl Default for SpecSection {
     fn default() -> Self {
-        SpecSection { schema: defaults::schema(), dir: defaults::spec_dir(), submodule_remotes: false }
+        SpecSection { schema: defaults::schema(), dir: defaults::spec_dir(), submodule_remotes: false, subset: false }
     }
 }
 
