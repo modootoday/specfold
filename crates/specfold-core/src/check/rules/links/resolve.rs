@@ -12,7 +12,7 @@ use crate::suggest::shell::quote;
 pub struct LinksResolve;
 
 /// The external root (an agent's memory, personal notes) holding a note named `target`.
-fn external_note(ctx: &Ctx, target: &str) -> Option<String> {
+pub(super) fn external_note(ctx: &Ctx, target: &str) -> Option<String> {
     let cfg = &ctx.corpus.cfg;
     cfg.raw
         .external
@@ -26,7 +26,7 @@ impl Rule for LinksResolve {
         &RuleInfo {
             id: "L1",
             title: "every [[reference]] resolves to one document",
-            explain: "Body references are written [[<id>]] or [[<id>#<anchor>]]. A reference that names nothing, an anchor that does not exist, or an alias shared by two documents is an error; when the documents belong to different owners, a reference from one of those owners names its own. A Markdown link whose target is a document id, `[text](<id>)`, is reported with the [[<id>|text]] to write instead (`spec fix --rule L1 --write` rewrites it); the built-in export rewrites the ones that resolve. An alias that resolves is accepted but reported, with the id to write instead; `spec fix --rule L1 --write` rewrites them all. [[<remote>:<id>]] names a document in a repository listed in [remotes]; it is checked when that directory is on disk and skipped when it is not, which L11 reports once per remote. In a repository with `[owners] mount`, a reference that names nothing here is looked up, through its aliases, in the workspace that mounts it (the repository root minus the mount, holding a spec.toml); it is an error only when that workspace lacks it too, and skipped when the workspace is not on disk, which L12 reports.",
+            explain: "Body references are written [[<id>]] or [[<id>#<anchor>]]. A reference that names nothing, an anchor that does not exist, or an alias shared by two documents is an error; when the documents belong to different owners, a reference from one of those owners names its own. A Markdown link whose target is a document id, `[text](<id>)`, is reported with the [[<id>|text]] to write instead (`spec fix --rule L1 --write` rewrites it); the built-in export rewrites the ones that resolve. An alias that resolves is accepted but reported, with the id to write instead; `spec fix --rule L1 --write` rewrites them all. [[<remote>:<id>]] names a document in a repository listed in [remotes]; it is checked when that directory is on disk and skipped when it is not, which L11 reports once per remote. In a repository with `[owners] mount`, a reference that names nothing here is looked up, through its aliases, in the workspace that mounts it (the repository root minus the mount, holding a spec.toml); it is an error only when that workspace lacks it too, and skipped when the workspace is not on disk, which L12 reports. A reference to an owner whose directory is, or lies under, a submodule not checked out here (empty, as after a clone without submodules) is skipped, which L13 reports once per submodule; while such a submodule is absent, a reference that names no owner (a slug, an alias, an old path) and is found nowhere is skipped too, which L13 reports on its own line.",
             on_commit: true,
         }
     }
@@ -108,6 +108,9 @@ impl Rule for LinksResolve {
                                     l.item
                                 ),
                             ));
+                            continue;
+                        }
+                        if ctx.unchecked_target(&l.item).is_some() {
                             continue;
                         }
                         out.push(

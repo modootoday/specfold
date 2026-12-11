@@ -46,7 +46,7 @@ pub fn run(c: &Corpus, g: &Graph, range: Range, opts: &Options, sel: &Selection)
     let t = std::time::Instant::now();
     let scope = Scope::build(c, g, range)?;
     let t = crate::trace::phase("scope", t);
-    let mut ctx = Ctx { corpus: c, graph: g, scope: &scope, opts, cites: None };
+    let mut ctx = Ctx { corpus: c, graph: g, scope: &scope, opts, cites: None, unchecked: Default::default() };
     let staged = matches!(scope.range, Range::Staged);
     let rules: Vec<_> = catalog()
         .into_iter()
@@ -60,7 +60,10 @@ pub fn run(c: &Corpus, g: &Graph, range: Range, opts: &Options, sel: &Selection)
     // Built here, before the rules run in parallel: the scan is itself parallel, and a lazy cell
     // initialised inside a rayon job can deadlock when the waiting worker picks up the other rule.
     let selected = |id: &str| rules.iter().any(|r| r.info().id == id);
-    if selected("L6") || (selected("L11") && !c.cfg.raw.remotes.is_empty()) {
+    let l11 = selected("L11") && !c.cfg.raw.remotes.is_empty();
+    // L13 reads [cites] only when some owner's submodule is not checked out.
+    let l13 = selected("L13") && !c.cfg.raw.owners.kinds.is_empty() && !ctx.unchecked_owners().is_empty();
+    if selected("L6") || l11 || l13 {
         ctx.cites = scan_cites(&ctx);
     }
     let mut findings: Vec<Finding> = rules

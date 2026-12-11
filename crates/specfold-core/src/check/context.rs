@@ -4,7 +4,9 @@ use super::rules::CitesScan;
 use super::scope::Scope;
 use crate::corpus::Corpus;
 use crate::corpus::graph::Graph;
+use crate::workspace::owners::{Unchecked, UncheckedOwners};
 use crate::workspace::vcs;
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Default)]
 pub struct Options {
@@ -28,9 +30,23 @@ pub struct Ctx<'a> {
     pub opts: &'a Options,
     /// The [cites] scan, made once by the runner before the rules run, when L6 or L11 will read it.
     pub(crate) cites: Option<CitesScan>,
+    /// Owners in submodules not checked out, read on the first target missing here. Its init
+    /// runs no rayon work, so a rule waiting on it cannot deadlock the pool.
+    pub(crate) unchecked: OnceLock<UncheckedOwners>,
 }
 
 impl Ctx<'_> {
+    /// Why `target`, which names nothing here, cannot be judged because a submodule holding
+    /// owners is not checked out: L1, L3 and L6 skip such a target and L13 reports it.
+    pub fn unchecked_target(&self, target: &str) -> Option<Unchecked<'_>> {
+        self.unchecked_owners().why(target)
+    }
+
+    /// The run's owners in submodules not checked out, read once.
+    pub fn unchecked_owners(&self) -> &UncheckedOwners {
+        self.unchecked.get_or_init(|| UncheckedOwners::load(&self.corpus.cfg, &self.corpus.owners))
+    }
+
     /// The content of a path at the base of the run (HEAD for staged runs).
     pub fn previous(&self, path: &str) -> Option<String> {
         let base = self.scope.base.as_deref()?;
