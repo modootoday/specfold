@@ -55,6 +55,7 @@ pub fn catalog() -> Vec<Box<dyn Rule>> {
         Box::new(links::PinsHold),
         Box::new(links::RemotesPresent),
         Box::new(links::MountPresent),
+        Box::new(links::SubmodulesPresent),
         Box::new(lifecycle::TranslationsPlaced),
         Box::new(schema::UntrackedLeftOut),
         Box::new(files::SizeBudgets),

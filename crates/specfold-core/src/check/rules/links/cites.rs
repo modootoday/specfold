@@ -176,6 +176,7 @@ fn judge(ctx: &Ctx, memo: &mut Memo, at: (&str, usize), written: &str, target: &
             Some(Finding::error("L6", path, line, format!("{} has no anchor #{anchor}", id_of(idx))))
         }
         Resolution::Missing if by_path || !id_shaped(target) => None,
+        Resolution::Missing if ctx.unchecked_target(target).is_some() => None,
         Resolution::Missing => Some(Finding::error("L6", path, line, format!("{written} names no document"))),
     }
 }
@@ -185,7 +186,7 @@ impl Rule for CitesOutside {
         &RuleInfo {
             id: "L6",
             title: "citations outside documents still resolve",
-            explain: "Files listed in [cites] paths (code, READMEs, agent instructions) are read for [[id]] references, paths into spec directories and old paths from the alias table; a bash test such as `[[ -f x ]]` or `[[ $a == b ]]` is not a reference. A reference that names nothing is an error, and so is `[[<remote>:<id>]]` that names nothing in a configured remote whose directory is present (an absent remote directory is skipped here and reported once by L11); an old name or a path is reported with the id to write; a citation of a superseded, archived or rejected document is reported. Staged and ranged runs read only the lines the change adds, and lines matching [cites] history are left alone. Files inside a nested project ([owners] nested) are its own to check.",
+            explain: "Files listed in [cites] paths (code, READMEs, agent instructions) are read for [[id]] references, paths into spec directories and old paths from the alias table; a bash test such as `[[ -f x ]]` or `[[ $a == b ]]` is not a reference. A reference that names nothing is an error, and so is `[[<remote>:<id>]]` that names nothing in a configured remote whose directory is present (an absent remote directory is skipped here and reported once by L11); a reference to an owner whose directory is, or lies under, a submodule not checked out here is skipped and reported by L13; an old name or a path is reported with the id to write; a citation of a superseded, archived or rejected document is reported. Staged and ranged runs read only the lines the change adds, and lines matching [cites] history are left alone. Files inside a nested project ([owners] nested) are its own to check.",
             on_commit: true,
         }
     }

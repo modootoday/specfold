@@ -270,3 +270,6 @@ kind claims) is external: P1 and L5 leave it out, and a document governing only 
 where it is. D1 still matches changes under it. A submodule an owner kind claims (`apps/*` over
 a product kept in its own repository) is that owner's code, so its documents go to its spec
 directory. `spec new` starts from the owner containing the directory it runs in (`-C <dir>`).
+When such a submodule is not checked out (its directory is empty, as in a CI job with submodules
+off), L1, L3 and L6 skip citations of the documents of owners at or under it, and of targets
+naming no owner that are found nowhere, and L13 warns with how many went unchecked.

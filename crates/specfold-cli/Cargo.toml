@@ -150,6 +150,10 @@ name = "rules"
 path = "tests/rules/rules.rs"
 
 [[test]]
+name = "submodule_owners"
+path = "tests/rules/submodule_owners.rs"
+
+[[test]]
 name = "scale"
 path = "tests/io/scale.rs"
 

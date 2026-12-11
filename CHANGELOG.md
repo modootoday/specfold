@@ -3,6 +3,19 @@
 Release notes for each version are also on
 [GitHub releases](https://github.com/modootoday/specfold/releases).
 
+## Unreleased
+
+### Added
+
+- L13: when an owner from `[owners.kinds]` lives in, or under, a submodule that is not checked out
+  (an empty gitlink directory, as in CI with submodules off), L1, L3 and L6 skip citations of its
+  documents instead of reporting that they name no document, and L13 warns once per submodule with
+  the owners, the number of citations left unchecked and `git submodule update --init -- <path>`.
+  The owner's directory is found by reading its id back through the kind's id template. While such
+  a submodule is absent, a target that names no owner (a slug, an alias, an old path) and is found
+  nowhere is skipped by L1 and L3 too, and counted in a separate L13 finding. A checked-out
+  submodule is read as before. Raise it with `[check.severity] L13 = "error"`.
+
 ## 0.16.0 - 2026-12-10
 
 ### Added

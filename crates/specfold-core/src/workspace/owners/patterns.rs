@@ -108,13 +108,103 @@ pub fn expand(root: &Path, pattern: &str) -> Vec<(String, Vec<String>)> {
     acc
 }
 
+/// One piece of an owner id template: literal text, or the 0-based index of a `{N}` capture.
+enum Piece {
+    Lit(String),
+    Cap(usize),
+}
+
+fn pieces(template: &str) -> Vec<Piece> {
+    let mut out = vec![];
+    let mut lit = String::new();
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        let cap = after.find('}').and_then(|c| after[..c].parse::<usize>().ok().filter(|n| *n > 0).map(|n| (c, n)));
+        match cap {
+            Some((close, n)) => {
+                lit.push_str(&rest[..open]);
+                if !lit.is_empty() {
+                    out.push(Piece::Lit(std::mem::take(&mut lit)));
+                }
+                out.push(Piece::Cap(n - 1));
+                rest = &after[close + 1..];
+            }
+            None => {
+                lit.push_str(&rest[..=open]);
+                rest = after;
+            }
+        }
+    }
+    lit.push_str(rest);
+    if !lit.is_empty() {
+        out.push(Piece::Lit(lit));
+    }
+    out
+}
+
+/// Whether `s` reads as `p`, filling the captures not yet set; shorter captures are tried first.
+fn fit(p: &[Piece], s: &str, caps: &mut [Option<String>]) -> bool {
+    let Some((first, more)) = p.split_first() else { return s.is_empty() };
+    match first {
+        Piece::Lit(l) => s.strip_prefix(l.as_str()).is_some_and(|r| fit(more, r, caps)),
+        Piece::Cap(i) => {
+            if let Some(v) = caps[*i].clone() {
+                return s.strip_prefix(v.as_str()).is_some_and(|r| fit(more, r, caps));
+            }
+            let ends = s.char_indices().skip(1).map(|(at, _)| at).chain(std::iter::once(s.len()));
+            for end in ends {
+                let v = &s[..end];
+                if !listed(v) || v.contains('/') {
+                    continue;
+                }
+                caps[*i] = Some(v.to_string());
+                if fit(more, &s[end..], caps) {
+                    return true;
+                }
+            }
+            caps[*i] = None;
+            false
+        }
+    }
+}
+
+/// The values `{1}`, `{2}` … take in owner id `owner` under `template`, the inverse of
+/// `render_id`; `None` when the template cannot render it.
+pub fn uncapture(template: &str, owner: &str) -> Option<Vec<String>> {
+    let p = pieces(template);
+    let n = p.iter().filter_map(|x| if let Piece::Cap(i) = x { Some(i + 1) } else { None }).max().unwrap_or(0);
+    let mut caps = vec![None; n];
+    if !fit(&p, owner, &mut caps) {
+        return None;
+    }
+    caps.into_iter().collect()
+}
+
+/// The directory a `services/*`-style pattern names with its `*`s set to `caps` in order;
+/// `None` when there are fewer values than `*`s.
+pub fn fill(pattern: &str, caps: &[String]) -> Option<String> {
+    let mut values = caps.iter();
+    let segs: Option<Vec<&str>> = pattern
+        .trim_matches('/')
+        .split('/')
+        .map(|s| if s == "*" { values.next().map(String::as_str) } else { Some(s) })
+        .collect();
+    segs.map(|s| s.join("/"))
+}
+
+/// Whether `expand` would offer a directory named `name` for a `*` segment.
+fn listed(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && name != "node_modules" && name != "target"
+}
+
 fn subdirs(dir: &Path) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
     let mut names: Vec<String> = rd
         .flatten()
         .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| !n.starts_with('.') && n != "node_modules" && n != "target")
+        .filter(|n| listed(n))
         .collect();
     names.sort();
     names
@@ -151,5 +241,23 @@ mod tests {
         assert!(m("docs/**/*.md", "docs/plans/a/10-steps.md"));
         assert!(m("*.md", "docs/plans/a.md"));
         assert!(m("services/shop", "services/shop/src/main.rs"));
+    }
+
+    #[test]
+    fn uncapture_inverts_render_id_and_fill_names_the_directory() {
+        let s = |v: &[&str]| Some(v.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+        assert_eq!(uncapture("{1}", "shop"), s(&["shop"]));
+        assert_eq!(uncapture("pkg.tier-{1}", "pkg.tier-internal"), s(&["internal"]));
+        assert_eq!(uncapture("{1}.{2}", "a.b"), s(&["a", "b"]));
+        assert_eq!(uncapture("{1}-{1}", "x-x"), s(&["x"]));
+        assert_eq!(uncapture("lib.{1}", "shop"), None);
+        assert_eq!(uncapture("{1}", ".hidden"), None);
+        assert_eq!(uncapture("ws", "ws"), s(&[]));
+        assert_eq!(
+            fill("libs/family/tiers/*", &["internal".to_string()]).as_deref(),
+            Some("libs/family/tiers/internal")
+        );
+        assert_eq!(fill("libs/*/pkg/*", &["a".to_string()]), None);
+        assert_eq!(render_id("pkg.tier-{1}", &uncapture("pkg.tier-{1}", "pkg.tier-x").unwrap()), "pkg.tier-x");
     }
 }

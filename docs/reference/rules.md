@@ -52,6 +52,7 @@ disk, as before 0.8.0. `--staged`, `--changed` and files named on the command li
 | **L10** | governed paths start with the mount, in a repository a workspace mounts (`[owners] mount`) |
 | **L11** | every cited remote is on disk (warn) |
 | **L12** | the mounting workspace is on disk when targets are left to it (warn) |
+| **L13** | the submodules holding owners are checked out (warn) |
 
 A reference or relation written `<name>:<id>` names a document in another repository listed
 under `[remotes.<name>]`. L1 and L3 check it when that directory is on disk, with the same type
@@ -69,6 +70,19 @@ lacks too is an error; when that workspace is not on disk (a clone checked out o
 targets are skipped, and L12 warns once with how many and where the workspace was looked for.
 L12 is its own rule so a project can hold it to another level than L11, for example `"off"` in a
 clone that is meant to be checked alone.
+An owner from `[owners.kinds]` may live in a submodule (`apps/*` over gitlinks), or under one
+(`libs/family/tiers/*` inside the submodule `libs/family`); its directory is found by reading the
+owner id back through the kind's id template. When that submodule is not checked out, its
+directory is empty, so a reference, relation or `[cites]` citation of one of its documents cannot
+be found; L1, L3 and L6 skip it, and L13 warns once per submodule with the owners cited there, the
+number of citations and `git submodule update --init -- <path>`. While such a submodule is absent,
+a reference or relation target that names no owner (a slug, an alias, an old path) and is found
+nowhere may name a document there: L1 and L3 skip it, and L13 counts those in a finding of their
+own that lists the submodules not checked out. A checked-out submodule, or a plain empty
+directory, is read as usual, so a missing id there stays an error, and with every such submodule
+checked out a target without an owner that names nothing stays an error too. Staged and ranged
+runs warn only when the change adds such a citation; raise it with
+`[check.severity] L13 = "error"`, or turn it off for a job that never checks submodules out.
 L8 checks plain links offline: a relative path must exist and a `#fragment` must match a
 heading's GitHub slug (a repeat gets `-1`, `-2`) or a `{#anchor}` in the target file. URLs and
 ids are skipped, and so are targets matching `[check] link_ignore` globs.
