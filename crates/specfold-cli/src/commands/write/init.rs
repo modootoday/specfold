@@ -58,10 +58,8 @@ fn owner_like(s: &str) -> bool {
 /// `spec init --upgrade`: reads the file as text, since an old file may not parse.
 fn upgrade(g: &Global, a: &InitArgs) -> Result<Output> {
     let loc = session::location(g);
-    let mut dir = match &loc.dir_as_typed {
-        Some(_) => loc.cwd.canonicalize()?,
-        None => loc.start()?,
-    };
+    // Canonical as Config::discover reads it, so a refusal names spec.toml as spec check does.
+    let mut dir = loc.start()?.canonicalize()?;
     let path = loop {
         let p = dir.join("spec.toml");
         if p.is_file() {
