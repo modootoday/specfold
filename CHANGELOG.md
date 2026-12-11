@@ -3,7 +3,7 @@
 Release notes for each version are also on
 [GitHub releases](https://github.com/modootoday/specfold/releases).
 
-## Unreleased
+## 0.17.0 - 2026-12-11
 
 ### Added
 
@@ -15,6 +15,14 @@ Release notes for each version are also on
   a submodule is absent, a target that names no owner (a slug, an alias, an old path) and is found
   nowhere is skipped by L1 and L3 too, and counted in a separate L13 finding. A checked-out
   submodule is read as before. Raise it with `[check.severity] L13 = "error"`.
+
+### Fixed
+
+- A check that loads `[remotes]` could deadlock: the remote cache lock was held while a remote
+  loaded, and a rule job stolen by that load locked it again. The lock is now released while
+  loading.
+- `init --upgrade` reads spec.toml from the same canonical directory as `check`, so on Windows the
+  refusal of a newer schema names the file once.
 
 ## 0.16.0 - 2026-12-10
 
