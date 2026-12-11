@@ -825,16 +825,14 @@ fn b2_l6_cache_reuses_unchanged_files_and_never_hides_a_finding() {
     r.write("spec.toml", &(r.read("spec.toml") + "[cites]\npaths = [\"services/**/*.rs\"]\n"));
     let sot = r.new_doc("sot", "services/shop/src", "Cart totals");
     let file = "services/shop/src/a.rs";
-    let old = |r: &common::Repo, stamp: &str| {
-        let ok = std::process::Command::new("find")
-            .args(["services", "-name", "*.rs", "-exec", "touch", "-d", stamp, "{}", "+"])
-            .current_dir(r.path())
-            .status()
-            .unwrap();
-        assert!(ok.success());
+    let old = |r: &common::Repo, unix_secs: u64| {
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(unix_secs);
+        for f in common::files_with_ext(&r.path().join("services"), "rs") {
+            std::fs::File::options().write(true).open(f).unwrap().set_modified(at).unwrap();
+        }
     };
     r.write(file, &format!("// [[{sot}]]\n// later: .spec/sot/later.sot.md\n"));
-    old(&r, "2020-01-01 00:00:00");
+    old(&r, 1_577_836_800);
     let run = |r: &common::Repo| {
         let o = r.spec().args(["check", "--rule", "L6", "--json"]).env("SPECFOLD_TRACE", "1").output().unwrap();
         let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
@@ -861,7 +859,7 @@ fn b2_l6_cache_reuses_unchanged_files_and_never_hides_a_finding() {
     // An edit with a new stamp is read again.
     // Every stamp changes here, so every file is read again.
     r.write(file, "// [[sot:shop/gone]]\n");
-    old(&r, "2020-01-02 00:00:00");
+    old(&r, 1_577_923_200);
     let (n, err) = run(&r);
     assert_eq!(n, 1, "{err}");
     assert!(err.contains("(disk 3, git 0, cached 0)"), "{err}");

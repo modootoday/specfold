@@ -129,6 +129,11 @@ fn set_previews_without_write_and_the_write_matches_the_diff() {
     for h in hunks {
         for l in h["after"].as_array().unwrap() {
             let l = l.as_str().unwrap();
+            // The write stamps its own second, which can follow the preview's.
+            if l.starts_with("updated: ") {
+                assert!(after.lines().any(|x| x.starts_with("updated: ")), "no updated stamp written: {after}");
+                continue;
+            }
             assert!(after.lines().any(|x| x == l), "{l:?} previewed but not written: {after}");
         }
     }

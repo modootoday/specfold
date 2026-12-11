@@ -108,7 +108,8 @@ fn a_public_clone_mapped_in_roots_toml_is_neither_counted_nor_censused() {
     std::fs::write(clone.join("README.md"), format!("# Open\n\n{MARKER}")).unwrap();
     std::fs::write(clone.join("LEGACY.txt"), "retired\n").unwrap();
     let roots = public.path().join("roots.toml");
-    let text = format!("[[root]]\nrepo = \"{}\"\nspec = \"{}\"\n", clone.display(), private.path().display());
+    let text =
+        format!("[[root]]\nrepo = {}\nspec = {}\n", common::toml_path(&clone), common::toml_path(private.path()));
     std::fs::write(&roots, text).unwrap();
     let run = |args: &[&str]| {
         let out =

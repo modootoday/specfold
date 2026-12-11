@@ -38,7 +38,7 @@ fn memory(r: &common::Repo, flags: &str) -> (tempfile::TempDir, String) {
     let id = r.new_doc("adr", "services/shop", "Cart totals");
     let mem = tempfile::tempdir().unwrap();
     std::fs::write(mem.path().join("note.md"), NOTE.replace("{ID}", &id)).unwrap();
-    let toml = format!("[external.memory]\npath = \"{}\"\n{flags}", mem.path().display());
+    let toml = format!("[external.memory]\npath = {}\n{flags}", common::toml_path(mem.path()));
     r.write("spec.toml", &(r.read("spec.toml") + &toml));
     (mem, id)
 }

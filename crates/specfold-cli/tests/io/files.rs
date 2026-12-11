@@ -179,7 +179,7 @@ fn c127_fetch_keeps_the_file_when_the_store_holds_other_bytes() {
     let base = r.read("spec.toml");
     let store = r.path().join("store");
     std::fs::create_dir_all(&store).unwrap();
-    r.write("spec.toml", &format!("{base}[files.store]\nkind = \"dir\"\npath = \"{}\"\n", store.display()));
+    r.write("spec.toml", &format!("{base}[files.store]\nkind = \"dir\"\npath = {}\n", common::toml_path(&store)));
     let d = r.new_doc("design", "services/shop", "Runs");
     r.write("run.log", "ok\n");
     r.commit("fixtures");

@@ -53,12 +53,15 @@ mod tests {
         std::fs::create_dir_all(root.join("real/sub")).unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(root.join("real"), root.join("lnk")).unwrap();
+        // On Windows a .. is resolved by name before any folder is read (a verbatim root joins it
+        // away), so a missing name before it is no obstacle there.
+        let unjudged = |p: &str| if cfg!(windows) { Some(root.join(p)) } else { None };
         let mut cases: Vec<(&str, Option<PathBuf>, Option<PathBuf>)> = vec![
             ("real/sub", Some(root.join("real/sub")), Some(root.join("real/sub"))),
             ("real/new/file.md", Some(root.join("real/new/file.md")), Some(root.join("real/new/file.md"))),
             ("real/sub/../x", Some(root.join("real/x")), Some(root.join("real/x"))),
-            ("real/new/../x", None, Some(root.join("real/x"))),
-            ("real/new/..", None, Some(root.join("real"))),
+            ("real/new/../x", unjudged("real/x"), Some(root.join("real/x"))),
+            ("real/new/..", unjudged("real"), Some(root.join("real"))),
         ];
         if cfg!(unix) {
             cases.push(("lnk/sub/new.md", Some(root.join("real/sub/new.md")), Some(root.join("real/sub/new.md"))));

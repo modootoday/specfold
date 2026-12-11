@@ -270,7 +270,10 @@ mod tests {
         assert_eq!(loc.up_to_root().as_deref(), Some("../.."));
         assert_eq!(loc.repo_path("new.md"), "a/b/new.md");
         assert_eq!(loc.repo_path("../x/"), "a/x");
-        assert_eq!(loc.repo_path("./gone/../x/"), "gone/../x");
+        // On Windows a .. is resolved by name before any folder is read, so the missing gone/ is
+        // no obstacle there.
+        let gone = if cfg!(windows) { "a/b/x" } else { "gone/../x" };
+        assert_eq!(loc.repo_path("./gone/../x/"), gone);
         assert_eq!(at(&home, None, Some(&home)).up_to_root(), None);
         assert_eq!(loc.absolute(Path::new("n/m.md")), home.join("a/b/n/m.md"));
     }

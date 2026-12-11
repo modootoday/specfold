@@ -49,8 +49,9 @@ fn a_file_that_is_not_utf8_is_named_with_its_line() {
     assert!(out.contains("not valid UTF-8") && out.contains(&path), "{out}");
     let (code, v) = r.json(&["show", &id]);
     assert_ne!(code, 0);
-    let s = v.to_string();
-    assert!(s.contains("not valid UTF-8") && s.contains(&line) && s.contains(&path), "{s}");
+    // The error names the file by its absolute path, written with the platform's separator.
+    let s = v["error"].as_str().unwrap_or_default().replace('\\', "/");
+    assert!(s.contains("not valid UTF-8") && s.contains(&line) && s.contains(&path), "{v}");
 }
 
 #[test]
