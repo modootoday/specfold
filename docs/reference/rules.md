@@ -63,6 +63,10 @@ citation) while none of its directories is on disk, naming every directory it tr
 directory is there but its spec.toml cannot be read, naming that directory; a remote nobody cites
 stays quiet. Staged and ranged runs warn only when the change adds such a citation.
 To require the remote, raise it: `[check.severity] L11 = "error"`.
+A remote whose own spec.toml sets `[spec] subset = true` is a vendored copy holding only some
+documents of the real repository. An id it does not hold may exist there, so L1, L3, L6 and L7
+report it as an L11 warning at each citation instead of an error. Ids it does hold are checked
+as usual: their type, anchors and pins.
 In a repository with `[owners] mount`, a reference or relation target that names nothing here, and
 a superseded document's successor (T1), are looked up in the workspace that mounts it: the
 repository root minus the mount, when it holds a spec.toml, read once with its aliases. A target it

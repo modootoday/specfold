@@ -10,8 +10,8 @@ use specfold_core::plugins;
 
 const CONFIG_HELP: &[(&str, &str)] = &[
     (
-        "[spec] schema, dir, submodule_remotes",
-        "Format version (1), the name of each owner's document directory (.spec), and whether submodules that carry their own spec.toml are read as remotes named after their directory (off unless set).",
+        "[spec] schema, dir, submodule_remotes, subset",
+        "Format version (1), the name of each owner's document directory (.spec), whether submodules that carry their own spec.toml are read as remotes named after their directory (off unless set), and subset: this repository is a vendored copy holding only some documents of the real one, so a repository reading it as a remote warns (L11) on an id it does not hold instead of failing (off unless set).",
     ),
     (
         "[owners] root, kinds, manifests, retired, pending, nested, mount",

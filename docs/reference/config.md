@@ -13,7 +13,7 @@ description: The spec.toml tables and what each one controls.
 
 | table | controls |
 | --- | --- |
-| `[spec]` | format version, the document directory name (`.spec`), and `submodule_remotes` |
+| `[spec]` | format version, the document directory name (`.spec`), `submodule_remotes` and `subset` |
 | `[owners]` | the root owner, owner patterns, manifests, retired directories, `nested` independent projects and the `mount` a larger workspace gives this repository |
 | `[public]` | published paths that hold no documents, and where their documents go |
 | `[local]` | the git-ignored directory for drafts and private notes |
@@ -25,6 +25,10 @@ description: The spec.toml tables and what each one controls.
 An explicit `[remotes.<name>]` of the same name wins. `spec context` on a path inside such a
 submodule shows that project's owner and documents; write them from inside the submodule. Off by
 default, so nothing changes until it is set.
+
+`[spec] subset = true` marks this repository as a vendored copy holding only some documents of
+the real repository. A repository that reads it as a remote reports a reference to an id it does
+not hold as an L11 warning, not an error; ids it holds are checked as usual. Off by default.
 
 `[owners] mount = "<dir>"` says that a larger workspace mounts this repository at `<dir>` (a
 submodule path relative to that workspace's root, such as `services/shop`; no `..`, no leading

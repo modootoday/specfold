@@ -165,7 +165,7 @@ fn pin_problem(s: &session::Session, target: &str) -> String {
                 path.display()
             )
         }
-        Remote::Missing { name, id } | Remote::MissingAnchor { name, id, .. } => {
+        Remote::Missing { name, id } | Remote::OutsideSubset { name, id } | Remote::MissingAnchor { name, id, .. } => {
             format!("the remote {name} has no document {id}; next: spec find <words> in that repository")
         }
         Remote::Ambiguous { name, ids } => format!("{target} is ambiguous in the remote {name}: {}", ids.join(", ")),

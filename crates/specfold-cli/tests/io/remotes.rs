@@ -578,3 +578,79 @@ fn e1_a_clone_no_public_path_names_refuses_paths_missing_from_the_spec_root() {
     let (code, t) = run_in(&private, &clone, &roots, &["graph", "governs", "src/a.rs", "--json"]);
     assert!(code == 0 && t.contains("spec context packages/cli/src/a.rs"), "{t}");
 }
+
+/// A shared repository read as the remote `org`, cited by one document of `app`; with `subset`,
+/// the shared repository declares itself a vendored subset.
+fn cited_remote(subset: bool) -> (common::Repo, common::Repo, String, String, String) {
+    let shared = common::repo();
+    let held = shared.new_doc("guide", "services/shop", "Shared setup");
+    if subset {
+        shared.write("spec.toml", &shared.read("spec.toml").replacen("[spec]\n", "[spec]\nsubset = true\n", 1));
+    }
+    let app = common::repo();
+    let cfg = app.read("spec.toml");
+    let dir = common::toml_path(shared.path());
+    app.write("spec.toml", &format!("{cfg}[cites]\npaths = [\"README.md\"]\n[remotes.org]\npath = {dir}\n"));
+    let me = app.new_doc("guide", "services/shop", "Uses the shared setup");
+    let p = app.json(&["resolve", &me]).1["path"].as_str().unwrap().to_string();
+    (shared, app, held, me, p)
+}
+
+fn messages(v: &serde_json::Value, rule: &str, severity: &str) -> Vec<String> {
+    let items = v["items"].as_array().unwrap().iter();
+    let picked = items.filter(|f| f["rule"] == rule && f["severity"] == severity);
+    picked.map(|f| f["message"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn subset_remote_missing_ids_warn_under_l11_instead_of_failing() {
+    let (_shared, app, _held, me, p) = cited_remote(true);
+    let (code, v) = app.json(&["set", &me, "rel.depends_on+=org:guide:shop/elsewhere", "--write"]);
+    assert_eq!(code, 0, "{v}");
+    app.write(&p, &(app.read(&p) + "\nSee [[org:guide:shop/other]].\n"));
+    app.write("README.md", "See [[org:guide:shop/third]].\n");
+    let (code, v) = app.json(&["check", "--rule", "L1", "--rule", "L3", "--rule", "L6"]);
+    assert_eq!((code, v["errors"].as_u64()), (0, Some(0)), "{v}");
+    let warned = messages(&v, "L11", "warn");
+    assert_eq!(warned.len(), 3, "{v}");
+    for written in
+        ["[[org:guide:shop/other]]", "rel.depends_on target org:guide:shop/elsewhere", "[[org:guide:shop/third]]"]
+    {
+        let m = format!("{written} is not in the vendored subset of the remote org");
+        assert!(warned.iter().any(|w| w.starts_with(&m)), "{m}: {warned:?}");
+    }
+}
+
+#[test]
+fn subset_remote_held_ids_are_checked_as_before() {
+    let (_shared, app, held, me, p) = cited_remote(true);
+    let ok = format!("org:{held}");
+    let (code, v) = app.json(&["set", &me, &format!("rel.depends_on+={ok}"), "--write"]);
+    assert_eq!(code, 0, "{v}");
+    app.write(&p, &(app.read(&p) + &format!("\nSee [[{ok}]].\n")));
+    let (code, v) = app.json(&["check", "--rule", "L1", "--rule", "L3"]);
+    assert_eq!((code, v["errors"].as_u64(), v["warnings"].as_u64()), (0, Some(0), Some(0)), "{v}");
+
+    let (code, v) = app.json(&["set", &me, &format!("rel.evidence+={ok}"), "--write"]);
+    assert_eq!(code, 0, "{v}");
+    app.write(&p, &(app.read(&p) + &format!("\n[[{ok}#nope]]\n")));
+    let (code, v) = app.json(&["check", "--rule", "L1", "--rule", "L3"]);
+    assert_eq!(code, 1, "{v}");
+    let errors = [messages(&v, "L1", "error"), messages(&v, "L3", "error")].concat();
+    assert_eq!(errors.len(), 2, "{v}");
+    assert!(errors.iter().any(|m| m.contains("which rel.evidence cannot point at")), "{errors:?}");
+    assert!(errors.iter().any(|m| m.contains("has no anchor #nope")), "{errors:?}");
+}
+
+#[test]
+fn remote_without_subset_missing_id_stays_an_error() {
+    let (_shared, app, _held, me, p) = cited_remote(false);
+    let (code, v) = app.json(&["set", &me, "rel.depends_on+=org:guide:shop/elsewhere", "--write"]);
+    assert_eq!(code, 0, "{v}");
+    app.write(&p, &(app.read(&p) + "\nSee [[org:guide:shop/other]].\n"));
+    let (code, v) = app.json(&["check", "--rule", "L1", "--rule", "L3"]);
+    assert_eq!((code, v["errors"].as_u64()), (1, Some(2)), "{v}");
+    assert!(messages(&v, "L11", "warn").is_empty(), "{v}");
+    let errors = [messages(&v, "L1", "error"), messages(&v, "L3", "error")].concat();
+    assert!(errors.iter().all(|m| m.contains("names no document in the remote org")), "{errors:?}");
+}

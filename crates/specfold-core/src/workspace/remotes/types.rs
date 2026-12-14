@@ -27,6 +27,12 @@ pub enum Remote {
         name: String,
         id: String,
     },
+    /// The remote declares `[spec] subset = true` and does not hold the id: it may exist in the
+    /// real repository, so the reference cannot be checked here.
+    OutsideSubset {
+        name: String,
+        id: String,
+    },
     MissingAnchor {
         name: String,
         id: String,

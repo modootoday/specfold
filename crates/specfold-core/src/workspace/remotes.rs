@@ -3,7 +3,8 @@
 //! repository is read from a directory already on disk and never written. A remote whose
 //! directory is absent (a CI job without that checkout) is skipped where it is cited and reported
 //! once by L11; a remote that
-//! is present but lacks the id is an error like any missing document. With `[owners] mount`,
+//! is present but lacks the id is an error like any missing document, unless it declares
+//! `[spec] subset = true` (a vendored copy of some documents), when L11 warns instead. With `[owners] mount`,
 //! targets missing here are looked up in the workspace that mounts this repository.
 
 mod load;
