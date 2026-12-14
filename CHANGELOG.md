@@ -3,6 +3,15 @@
 Release notes for each version are also on
 [GitHub releases](https://github.com/modootoday/specfold/releases).
 
+## 0.18.0 - 2026-12-14
+
+### Added
+
+- A remote whose own spec.toml sets `[spec] subset = true` (a vendored snapshot that holds only
+  some documents of another repository) reports a citation of an id it does not hold as an L11
+  warning instead of an L1, L3, L6 or L7 error. Ids the subset holds are checked as before. Raise
+  it with `[check.severity] L11 = "error"`. A remote without the key behaves as before.
+
 ## 0.17.0 - 2026-12-11
 
 ### Added
